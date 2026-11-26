@@ -403,6 +403,175 @@ def _compute_fbm_annotation(
     return result
 
 
+def network_with_modules(network: dict, community_method: str = "louvain") -> dict[str, Any]:
+    """Nodes and modules of an uploaded or reference network, in the shape of a computed one.
+
+    Such files (the graph.json of xscalenet / ScaleNet, or the app's own format) carry
+    nodes and edges; a module per node is optional, under ``module`` or ``community``.
+    When every node has one it is kept. Otherwise modules are detected on the edges,
+    weighted by the absolute correlation when the file gives one.
+
+    Returns ``nodes`` (id, species, module), ``modules`` (id, size, color) and
+    ``modules_source``: "file" or the community method used.
+    """
+    import networkx as nx
+
+    raw_nodes = [n for n in network.get("nodes") or [] if isinstance(n, dict) and n.get("id") is not None]
+    ids = [str(n["id"]) for n in raw_nodes]
+
+    def own_module(node: dict):
+        for key in ("module", "community"):
+            value = node.get(key)
+            if isinstance(value, (int, float, str)) and not isinstance(value, bool) and value != "":
+                return value
+        return None
+
+    own = [own_module(n) for n in raw_nodes]
+    if ids and all(m is not None for m in own):
+        order = sorted(set(own), key=lambda m: (-own.count(m), str(m)))
+        index = {m: i for i, m in enumerate(order)}
+        node_module = {nid: index[m] for nid, m in zip(ids, own)}
+        source = "file"
+    else:
+        G = nx.Graph()
+        G.add_nodes_from(ids)
+        known = set(ids)
+        for e in network.get("edges") or []:
+            if not isinstance(e, dict):
+                continue
+            a, b = str(e.get("source")), str(e.get("target"))
+            if a not in known or b not in known or a == b:
+                continue
+            weight = next(
+                (abs(float(e[k])) for k in ("correlation", "ecorr", "weight", "score")
+                 if isinstance(e.get(k), (int, float)) and not isinstance(e.get(k), bool)),
+                1.0,
+            )
+            G.add_edge(a, b, weight=weight or 1e-6)
+        communities = sorted(
+            _detect_communities(G, method=community_method), key=lambda c: (-len(c), min(c)),
+        )
+        node_module = {nid: i for i, comm in enumerate(communities) for nid in comm}
+        source = community_method
+
+    nodes = [
+        {"id": nid, "species": n.get("species") or n.get("label") or nid, "module": node_module.get(nid, 0)}
+        for nid, n in zip(ids, raw_nodes)
+    ]
+    sizes: dict[int, int] = {}
+    for m in node_module.values():
+        sizes[m] = sizes.get(m, 0) + 1
+    modules = [
+        {"id": m, "size": sizes[m], "color": MODULE_COLORS[m % len(MODULE_COLORS)]}
+        for m in sorted(sizes)
+    ]
+    return {"nodes": nodes, "modules": modules, "modules_source": source}
+
+
+def compute_fbm_coverage(
+    network: dict, population: list, n_draws: int = 2000, seed: int = 42,
+) -> dict[str, Any]:
+    """How the features of the best models are spread over the network modules (guilds).
+
+    For each module: its size, how many of its features the models use, how many of
+    those count toward class 1 or class 0, and a hypergeometric p-value for the module
+    holding more model features than its size predicts. The spread over modules is
+    compared with random feature sets of the same size drawn from the network.
+    Features the models use that are not in the network are listed separately: they
+    were filtered out by prevalence or have no edge.
+
+    Args:
+        network: Result of ``compute_coabundance_network`` (nodes and modules).
+        population: The models, each with a ``named_features`` mapping feature → coefficient.
+        n_draws: Number of random feature sets for the spread comparison.
+        seed: Seed of those draws, so the same network and models give the same numbers.
+    """
+    nodes = network.get("nodes") or []
+    node_module = {n["id"]: n.get("module", 0) for n in nodes}
+    species = {n["id"]: n.get("species") or n["id"] for n in nodes}
+
+    counts: dict[str, int] = {}
+    coeff_sums: dict[str, int] = {}
+    n_models = 0
+    for ind in population or []:
+        named = ind.get("named_features") or {}
+        if not named:
+            continue
+        n_models += 1
+        for feat, coeff in named.items():
+            counts[feat] = counts.get(feat, 0) + 1
+            coeff_sums[feat] = coeff_sums.get(feat, 0) + int(coeff)
+
+    def describe(feat: str) -> dict:
+        total = coeff_sums.get(feat, 0)
+        return {
+            "id": feat,
+            "species": species.get(feat, feat),
+            "prevalence": round(counts[feat] / n_models, 4),
+            "coefficient": 1 if total > 0 else (-1 if total < 0 else 0),
+        }
+
+    used = sorted(counts, key=lambda f: (-counts[f], f))
+    in_network = [f for f in used if f in node_module]
+    outside = [f for f in used if f not in node_module]
+    n_nodes, n_in = len(nodes), len(in_network)
+
+    modules = []
+    for mod in network.get("modules") or []:
+        members = {nid for nid, m in node_module.items() if m == mod["id"]}
+        hits = [f for f in in_network if f in members]
+        # P(at least this many model features in a module of this size, drawn at random)
+        p_value = (
+            float(stats.hypergeom.sf(len(hits) - 1, n_nodes, n_in, len(members))) if hits else None
+        )
+        modules.append({
+            "id": mod["id"],
+            "color": mod.get("color"),
+            "dominant_phylum": mod.get("dominant_phylum"),
+            "size": len(members),
+            "hits": len(hits),
+            "n_class1": sum(1 for f in hits if coeff_sums[f] > 0),
+            "n_class0": sum(1 for f in hits if coeff_sums[f] < 0),
+            "p_enrichment": p_value,
+            "top_features": [describe(f) for f in hits[:5]],
+        })
+
+    modules_hit = sum(1 for m in modules if m["hits"] > 0)
+    top_share = max((m["hits"] for m in modules), default=0) / n_in if n_in else None
+    expected_hit = expected_top = p_concentrated = None
+    if 0 < n_in < n_nodes and len(modules) > 1:
+        ids = sorted({m["id"] for m in modules})
+        index = {m: i for i, m in enumerate(ids)}
+        labels = np.array([index.get(m, -1) for m in node_module.values()])
+        rng = np.random.default_rng(seed)
+        null_hit = np.empty(n_draws)
+        null_top = np.empty(n_draws)
+        for i in range(n_draws):
+            drawn = labels[rng.choice(n_nodes, n_in, replace=False)]
+            per_module = np.bincount(drawn[drawn >= 0], minlength=len(ids))
+            null_hit[i] = np.count_nonzero(per_module)
+            null_top[i] = per_module.max() / n_in
+        expected_hit = round(float(null_hit.mean()), 2)
+        expected_top = round(float(null_top.mean()), 4)
+        p_concentrated = round(float((np.sum(null_top >= top_share) + 1) / (n_draws + 1)), 4)
+
+    return {
+        "n_models": n_models,
+        "n_features": len(used),
+        "n_in_network": n_in,
+        "n_outside": len(outside),
+        "n_nodes": n_nodes,
+        "modules": modules,
+        "modules_hit": modules_hit,
+        "modules_total": len(modules),
+        "expected_modules_hit": expected_hit,
+        "top_share": round(top_share, 4) if top_share is not None else None,
+        "expected_top_share": expected_top,
+        "p_concentrated": p_concentrated,
+        "outside": [describe(f) for f in outside[:30]],
+    }
+
+
 def _empty_result(n_total: int = 0, n_filtered: int = 0) -> dict:
     return {
         "nodes": [],

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 
 import numpy as np
@@ -279,6 +280,90 @@ class TestEventLoopStaysResponsive:
         assert bad2.status_code == 422
         ok = await auth_client.post("/api/data-explore/msp-annotations", json={"features": ["gene_1", "otu_2"]})
         assert ok.status_code == 200 and ok.json() == {"annotations": {}}
+
+    @pytest.mark.asyncio
+    async def test_fbm_module_coverage_endpoint(self, auth_client, monkeypatch):
+        pid, _, _ = await _create_project_with_datasets(auth_client)
+        params = {"min_prevalence_pct": 10, "correlation_threshold": 0.2}
+        base = f"/api/data-explore/{pid}/fbm-module-coverage"
+
+        missing = await auth_client.get(base, params={**params, "job_id": "nojob"})
+        assert missing.status_code == 404
+        bad = await auth_client.get(base, params={**params, "job_id": "nojob", "class_filter": "7"})
+        assert bad.status_code == 400
+
+        # The fixture matrix is too small for a network: the route is tested on a fixed one.
+        net = {
+            "nodes": [{"id": "a", "species": "A", "module": 0}, {"id": "b", "species": "B", "module": 0},
+                      {"id": "c", "species": "C", "module": 1}],
+            "modules": [{"id": 0, "size": 2, "color": "#111"}, {"id": 1, "size": 1, "color": "#222"}],
+        }
+        seen = {}
+
+        def fake_network(x_path, y_path, **kwargs):
+            seen.update(kwargs)
+            return net
+        monkeypatch.setattr(coabundance, "compute_coabundance_network", fake_network)
+        node_ids = [n["id"] for n in net["nodes"]]
+
+        async def fake_results(project_id, job_id):
+            return {"population": [
+                {"named_features": {node_ids[0]: 1, node_ids[1]: -1, "not_in_network": 1}},
+                {"named_features": {node_ids[0]: 1}},
+            ]}
+        monkeypatch.setattr(data_explore, "_job_results", fake_results)
+
+        resp = await auth_client.get(base, params={**params, "job_id": "job1"})
+        assert resp.status_code == 200, resp.text
+        cov = resp.json()
+        assert cov["n_models"] == 2 and cov["n_features"] == 3
+        assert cov["n_in_network"] == 2 and cov["n_outside"] == 1
+        assert cov["outside"][0]["id"] == "not_in_network"
+        # the modules are the ones of the displayed network, and the hits add up
+        assert {m["id"] for m in cov["modules"]} == {m["id"] for m in net["modules"]}
+        assert sum(m["hits"] for m in cov["modules"]) == 2
+        # the network is requested with the caller's settings, so modules match the displayed ones
+        assert seen["min_prevalence_pct"] == 10 and seen["correlation_threshold"] == 0.2
+        assert seen["class_filter"] == "all" and seen["community_method"] == "louvain"
+
+    @pytest.mark.asyncio
+    async def test_fbm_module_coverage_on_uploaded_and_reference_networks(self, auth_client, monkeypatch):
+        pid, _, _ = await _create_project_with_datasets(auth_client)
+        base = f"/api/data-explore/{pid}/fbm-module-coverage"
+
+        async def fake_results(project_id, job_id):
+            return {"population": [{"named_features": {"msp_a": 1, "msp_b": -1, "elsewhere": 1}}]}
+        monkeypatch.setattr(data_explore, "_job_results", fake_results)
+
+        # an xscalenet-style graph.json: community on the nodes, meta.title
+        graph = {"meta": {"title": "my reconstruction"},
+                 "nodes": [{"id": "msp_a", "community": 1}, {"id": "msp_b", "community": 2}, {"id": "msp_c", "community": 1}],
+                 "edges": [{"source": "msp_a", "target": "msp_c", "ecorr": 0.4}]}
+        up = await auth_client.post(
+            f"/api/data-explore/{pid}/external-networks",
+            files={"file": ("graph.json", json.dumps(graph).encode(), "application/json")},
+        )
+        assert up.status_code == 200, up.text
+        net_id = up.json()["id"]
+
+        resp = await auth_client.get(base, params={"job_id": "job1", "network_id": net_id, "network_source": "uploaded"})
+        assert resp.status_code == 200, resp.text
+        cov = resp.json()
+        assert cov["network_name"] == "my reconstruction" and cov["modules_source"] == "file"
+        assert cov["n_in_network"] == 2 and cov["n_outside"] == 1
+        assert sorted(m["hits"] for m in cov["modules"]) == [1, 1]
+
+        assert (await auth_client.get(base, params={"job_id": "job1", "network_id": "nope", "network_source": "uploaded"})).status_code == 404
+        assert (await auth_client.get(base, params={"job_id": "job1", "network_id": "../x", "network_source": "uploaded"})).status_code == 404
+        assert (await auth_client.get(base, params={"job_id": "job1", "network_source": "reference"})).status_code == 400
+        assert (await auth_client.get(base, params={"job_id": "job1", "network_id": "x", "network_source": "elsewhere"})).status_code == 400
+        assert (await auth_client.get(base, params={"job_id": "job1", "network_id": "unknown", "network_source": "reference"})).status_code == 404
+
+        # the built-in reference network (reconstructed with ScaleNet), when it ships with the app
+        if (data_explore._REFERENCE_NETWORKS_DIR / data_explore._REFERENCE_NETWORK_FILES["scapis"]).exists():
+            ref = await auth_client.get(base, params={"job_id": "job1", "network_id": "scapis", "network_source": "reference"})
+            assert ref.status_code == 200, ref.text
+            assert ref.json()["modules_total"] >= 1 and ref.json()["n_nodes"] > 0
 
 
 def json_message(resp) -> str:

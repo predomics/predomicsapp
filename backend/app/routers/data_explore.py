@@ -26,7 +26,7 @@ from ..services import storage, matrix_io, results_io
 from ..core.config import settings
 from typing import List
 from ..models.schemas import (
-    AberrantCorrelations, BarcodeData, ClassHeatmap, DataSummary, DeletedFlag, DistributionsResponse, DualNetworkResponse, EnrichmentResponse, FbmModuleFilterResponse, FeatureAbundanceResponse, FeatureStatsResponse, InsightsResponse, MspAnnotationsResponse, NetworkInfo, NetworkResponse, OrdinationResponse,
+    AberrantCorrelations, BarcodeData, ClassHeatmap, DataSummary, DeletedFlag, DistributionsResponse, DualNetworkResponse, EnrichmentResponse, FbmModuleCoverageResponse, FbmModuleFilterResponse, FeatureAbundanceResponse, FeatureStatsResponse, InsightsResponse, MspAnnotationsResponse, NetworkInfo, NetworkResponse, OrdinationResponse,
 )
 
 router = APIRouter(prefix="/data-explore", tags=["data-explore"])
@@ -741,6 +741,87 @@ async def fbm_module_filter(
     )
 
     return await _run(_score_models_by_module, population, network, module_ids)
+
+
+@router.get("/{project_id}/fbm-module-coverage", response_model=FbmModuleCoverageResponse)
+async def fbm_module_coverage(
+    project_id: str,
+    job_id: str,
+    min_prevalence_pct: float = 30.0,
+    correlation_threshold: float = 0.3,
+    class_filter: str = "all",
+    community_method: str = "louvain",
+    features_in_rows: Optional[bool] = None,
+    network_id: str = "",
+    network_source: str = "computed",
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """How the best models of a job cover the modules (guilds) of a network (viewer access).
+
+    By default the network is the one ``coabundance-network`` computes with the same
+    parameters, so the modules match the ones displayed. With ``network_id`` it is an
+    uploaded network of the project (``network_source=uploaded``) or a built-in one
+    (``network_source=reference``), such as a ScaleNet / xscalenet reconstruction; the
+    file's own modules are used when it has them, otherwise they are detected on its edges.
+    """
+    if class_filter not in ("all", "0", "1"):
+        raise HTTPException(400, f"Invalid class_filter: {class_filter}. Choose from all, 0, 1")
+    if community_method not in COMMUNITY_METHODS:
+        raise HTTPException(400, f"Invalid community_method: {community_method}")
+    if network_source not in ("computed", "uploaded", "reference"):
+        raise HTTPException(400, f"Invalid network_source: {network_source}. Choose from computed, uploaded, reference")
+    if network_source != "computed" and not network_id:
+        raise HTTPException(400, "network_id is required for an uploaded or reference network")
+
+    project, _ = await get_project_access(project_id, user, db, require_role="viewer", datasets=True)
+
+    job_results = await _job_results(project_id, job_id)
+    if not job_results:
+        raise HTTPException(404, "Job results not found")
+    population = job_results.get("population", [])
+    if not population:
+        raise HTTPException(404, "No population data in job results")
+
+    if network_source != "computed":
+        if network_source == "reference":
+            filename = _REFERENCE_NETWORK_FILES.get(network_id)
+            path = _REFERENCE_NETWORKS_DIR / filename if filename else None
+        else:
+            path = (
+                settings.project_dir / project_id / "networks" / f"{network_id}.json"
+                if storage.is_safe_id(network_id) else None
+            )
+        if path is None or not path.exists():
+            raise HTTPException(404, "Network not found")
+
+        def _external_coverage() -> dict:
+            raw = _read_json(path)
+            if not isinstance(raw, dict):
+                raise ValueError("not a network object")
+            net = coabundance.network_with_modules(raw, community_method)
+            cov = coabundance.compute_fbm_coverage(net, population)
+            meta = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else raw.get("meta")
+            name = (meta or {}).get("name") or (meta or {}).get("title") if isinstance(meta, dict) else None
+            cov["network_name"] = str(name)[:200] if name else network_id
+            cov["modules_source"] = net["modules_source"]
+            return cov
+
+        # a file that is not a network raises ValueError, which _run reports as a 400
+        return await _run(_external_coverage)
+
+    x_path, y_path, fir = await _resolve_train_files(project, features_in_rows)
+
+    network = await _run(
+        coabundance.compute_coabundance_network,
+        x_path, y_path,
+        features_in_rows=fir,
+        min_prevalence_pct=min_prevalence_pct,
+        correlation_threshold=correlation_threshold,
+        class_filter=class_filter,
+        community_method=community_method,
+    )
+    return await _run(coabundance.compute_fbm_coverage, network, population)
 
 
 def _score_models_by_module(population: list, network: dict, module_ids: list[int]) -> dict:

@@ -201,6 +201,8 @@ export const dataExplore = {
   uploadExternalNetwork: (projectId, body, config) => http.post(`/api/data-explore/${enc(projectId)}/external-networks`, body, config),
   /** DELETE /api/data-explore/…/external-networks/… — Delete an external network. */
   deleteExternalNetwork: (projectId, networkId, config) => http.delete(`/api/data-explore/${enc(projectId)}/external-networks/${enc(networkId)}`, config),
+  /** GET /api/data-explore/…/fbm-module-coverage — How the features of the best models spread over the network modules. */
+  fbmModuleCoverage: (projectId, config) => http.get(`/api/data-explore/${enc(projectId)}/fbm-module-coverage`, config),
   /** POST /api/data-explore/…/fbm-module-filter — Models of the family of best models touching given modules. */
   fbmModuleFilter: (projectId, body, config) => http.post(`/api/data-explore/${enc(projectId)}/fbm-module-filter`, body, config),
   /** GET /api/data-explore/…/feature-abundance — Abundance distribution of features by class. */

@@ -729,6 +729,25 @@ class FbmModuleFilterResponse(ApiModel):
     coverage_threshold: Optional[float] = None
 
 
+class FbmModuleCoverageResponse(ApiModel):
+    """How the features of the best models are spread over the modules of the co-abundance network."""
+    n_models: int = Field(description="Models with at least one feature")
+    n_features: int = Field(description="Distinct features used by the models")
+    n_in_network: int = Field(description="Of those, features that are nodes of the network")
+    n_outside: int = Field(description="Features used by the models but absent from the network")
+    n_nodes: int
+    modules: List[Dict[str, Any]] = Field(description="Per module: size, hits, class split, enrichment p-value, most used features")
+    modules_hit: int
+    modules_total: int
+    expected_modules_hit: Optional[float] = Field(None, description="Mean number of modules hit by random feature sets of the same size")
+    top_share: Optional[float] = Field(None, description="Share of in-network model features in the most used module")
+    expected_top_share: Optional[float] = None
+    p_concentrated: Optional[float] = Field(None, description="Probability that a random set is at least as concentrated in one module")
+    outside: List[Dict[str, Any]] = Field(description="Most used features absent from the network (at most 30)")
+    network_name: Optional[str] = Field(None, description="Name of the uploaded or reference network, when one was used")
+    modules_source: Optional[str] = Field(None, description="For an uploaded or reference network: 'file' when it carries its own modules, otherwise the community method used")
+
+
 class MspAnnotationsResponse(ApiModel):
     annotations: Dict[str, Dict[str, Any]] = Field(description="Feature name → taxonomy and functional annotation")
 

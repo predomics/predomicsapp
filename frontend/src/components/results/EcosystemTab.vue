@@ -171,7 +171,26 @@
         <div ref="externalChartEl" class="eco-chart"></div>
       </div>
       <div v-if="loadingExternal" class="loading">{{ $t('common.loading') }}</div>
+      <!-- Best models over the modules of the selected reference or uploaded network -->
+      <EcoModuleCoverage
+        v-if="externalNetworkData && externalCoverageParams && population.length > 0 && jobId"
+        :project-id="projectId"
+        :job-id="jobId"
+        :params="externalCoverageParams"
+        :class-labels="classLabels"
+        :outside-why="$t('results.ecoCoverageOutsideExternal')"
+      />
     </div>
+
+    <!-- Best models over the modules (guilds) of the computed network -->
+    <EcoModuleCoverage
+      v-if="networkData && networkData.modules.length > 0 && population.length > 0 && jobId && coverageParams"
+      :project-id="projectId"
+      :job-id="jobId"
+      :params="coverageParams"
+      :class-labels="classLabels"
+      :outside-why="$t('results.ecoCoverageOutsideWhy', { prevalence: coverageParams.min_prevalence_pct })"
+    />
 
     <!-- FBM Module Filter -->
     <div v-if="networkData && networkData.modules.length > 0 && population.length > 0" class="eco-fbm-filter-section">
@@ -282,6 +301,7 @@ import { MODULE_COLORS } from '../../utils/taxonomyColors'
 import { api, http } from '../../api'
 import { loadPlotlyLib, usePlotlyCleanup } from '../../utils/plotly'
 import { apiError } from '../../utils/apiError'
+import EcoModuleCoverage from './EcoModuleCoverage.vue'
 
 let Plotly = null
 usePlotlyCleanup()
@@ -345,6 +365,14 @@ const selectedExternalId = ref('')
 const externalNetworkData = ref(null)
 const externalChartEl = ref(null)
 const loadingExternal = ref(false)
+
+// Best models over the modules (guilds): settings of the network currently displayed
+const coverageParams = ref(null)
+const externalCoverageParams = computed(() => {
+  const net = allNetworks.value.find(n => n.id === selectedExternalId.value)
+  if (!net) return null
+  return { network_id: net.id, network_source: net.source === 'uploaded' ? 'uploaded' : 'reference' }
+})
 
 // FBM Module Filter state
 const selectedModuleIds = ref([])
@@ -442,6 +470,13 @@ async function fetchNetwork() {
 
     const { data } = await api.dataExplore.coabundanceNetwork(props.projectId, { params })
     networkData.value = data
+    // Set once the network has answered: the coverage then reads it from the cache.
+    coverageParams.value = {
+      min_prevalence_pct: params.min_prevalence_pct,
+      correlation_threshold: params.correlation_threshold,
+      class_filter: params.class_filter,
+      community_method: params.community_method,
+    }
 
     await nextTick()
     await renderNetwork()

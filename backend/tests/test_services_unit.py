@@ -27,6 +27,8 @@ from app.services.coabundance import (
     _get_cached,
     _set_cached,
     _compute_fbm_annotation,
+    compute_fbm_coverage,
+    network_with_modules,
     _empty_result,
     _cache,
 )
@@ -609,6 +611,120 @@ class TestFbmAnnotation:
 
         result2 = _compute_fbm_annotation({}, ["feat_A"])
         assert result2 == {}
+
+
+class TestFbmCoverage:
+    """Spread of the best models' features over the network modules."""
+
+    @staticmethod
+    def _network():
+        # module 0: a1..a4, module 1: b1..b4, module 2: c1, c2
+        nodes = [{"id": f"{m}{i}", "species": f"sp {m}{i}", "module": k}
+                 for k, (m, n) in enumerate((("a", 4), ("b", 4), ("c", 2))) for i in range(1, n + 1)]
+        modules = [{"id": 0, "size": 4, "color": "#111"}, {"id": 1, "size": 4, "color": "#222"},
+                   {"id": 2, "size": 2, "color": "#333"}]
+        return {"nodes": nodes, "modules": modules}
+
+    def test_counts_per_module_and_outside(self):
+        population = [
+            {"named_features": {"a1": 1, "a2": 1, "b1": -1, "rare": 1}},
+            {"named_features": {"a1": 1, "a3": -1, "rare": 1}},
+            {"named_features": {}},  # an empty model is not counted
+        ]
+        cov = compute_fbm_coverage(self._network(), population)
+        assert cov["n_models"] == 2
+        assert cov["n_features"] == 5
+        assert cov["n_in_network"] == 4
+        assert cov["n_outside"] == 1
+        assert cov["outside"] == [{"id": "rare", "species": "rare", "prevalence": 1.0, "coefficient": 1}]
+        by_id = {m["id"]: m for m in cov["modules"]}
+        assert (by_id[0]["size"], by_id[0]["hits"], by_id[0]["n_class1"], by_id[0]["n_class0"]) == (4, 3, 2, 1)
+        assert (by_id[1]["hits"], by_id[1]["n_class1"], by_id[1]["n_class0"]) == (1, 0, 1)
+        assert by_id[2]["hits"] == 0 and by_id[2]["p_enrichment"] is None
+        assert by_id[0]["top_features"][0] == {"id": "a1", "species": "sp a1", "prevalence": 1.0, "coefficient": 1}
+        assert cov["modules_hit"] == 2 and cov["modules_total"] == 3
+        assert cov["top_share"] == 0.75
+
+    def test_enrichment_p_value_is_hypergeometric(self):
+        from scipy import stats as sps
+        population = [{"named_features": {"a1": 1, "a2": 1, "a3": 1, "b1": 1}}]
+        cov = compute_fbm_coverage(self._network(), population)
+        p = {m["id"]: m["p_enrichment"] for m in cov["modules"]}
+        # 3 of the 4 model features fall in a module of 4, out of 10 nodes
+        assert p[0] == pytest.approx(sps.hypergeom.sf(2, 10, 4, 4))
+        assert p[1] == pytest.approx(sps.hypergeom.sf(0, 10, 4, 4))
+
+    def test_concentration_against_random_sets(self):
+        concentrated = compute_fbm_coverage(
+            self._network(), [{"named_features": {"a1": 1, "a2": 1, "a3": 1, "a4": 1}}])
+        spread = compute_fbm_coverage(
+            self._network(), [{"named_features": {"a1": 1, "b1": 1, "c1": 1}}])
+        assert concentrated["top_share"] == 1.0
+        assert concentrated["p_concentrated"] < 0.05
+        assert concentrated["expected_top_share"] < 1.0
+        assert spread["modules_hit"] == 3
+        assert spread["p_concentrated"] > 0.5
+        # same inputs, same numbers
+        again = compute_fbm_coverage(
+            self._network(), [{"named_features": {"a1": 1, "b1": 1, "c1": 1}}])
+        assert again == spread
+
+    def test_no_model_feature_in_the_network(self):
+        cov = compute_fbm_coverage(self._network(), [{"named_features": {"x": 1}}])
+        assert cov["n_in_network"] == 0 and cov["n_outside"] == 1
+        assert cov["top_share"] is None and cov["p_concentrated"] is None
+        assert all(m["hits"] == 0 for m in cov["modules"])
+
+    def test_empty_population(self):
+        cov = compute_fbm_coverage(self._network(), [])
+        assert cov["n_models"] == 0 and cov["n_features"] == 0 and cov["outside"] == []
+
+
+class TestNetworkWithModules:
+    """Uploaded and reference networks (xscalenet graph.json, ScaleNet exports) as module sources."""
+
+    def test_modules_of_the_file_are_kept(self):
+        # xscalenet's graph.json puts the Louvain community on each node
+        graph = {"nodes": [{"id": "a", "community": 4}, {"id": "b", "community": 4},
+                           {"id": "c", "community": 9}, {"id": "d", "community": 4}],
+                 "edges": [{"source": "a", "target": "c", "ecorr": 0.9}]}
+        net = network_with_modules(graph)
+        assert net["modules_source"] == "file"
+        by_id = {n["id"]: n["module"] for n in net["nodes"]}
+        assert by_id["a"] == by_id["b"] == by_id["d"] != by_id["c"]
+        # modules are renumbered from 0, largest first
+        assert [(m["id"], m["size"]) for m in net["modules"]] == [(0, 3), (1, 1)]
+        assert all(m["color"] for m in net["modules"])
+
+    def test_modules_are_detected_when_the_file_has_none(self):
+        # two triangles joined by nothing: two communities
+        edges = [("a", "b"), ("b", "c"), ("a", "c"), ("x", "y"), ("y", "z"), ("x", "z")]
+        graph = {"nodes": [{"id": n, "label": n.upper()} for n in "abcxyz"],
+                 "edges": [{"source": s, "target": t, "correlation": -0.8} for s, t in edges]
+                 + [{"source": "a", "target": "ghost"}]}  # an edge to an unknown node is ignored
+        net = network_with_modules(graph)
+        assert net["modules_source"] == "louvain"
+        by_id = {n["id"]: n["module"] for n in net["nodes"]}
+        assert by_id["a"] == by_id["b"] == by_id["c"]
+        assert by_id["x"] == by_id["y"] == by_id["z"] != by_id["a"]
+        assert [m["size"] for m in net["modules"]] == [3, 3]
+        assert net["nodes"][0]["species"] == "A"
+
+    def test_partial_module_labels_are_not_trusted(self):
+        graph = {"nodes": [{"id": "a", "module": 1}, {"id": "b"}], "edges": [{"source": "a", "target": "b"}]}
+        assert network_with_modules(graph)["modules_source"] == "louvain"
+
+    def test_coverage_on_an_external_network(self):
+        graph = {"nodes": [{"id": "a", "community": 0, "species": "A"}, {"id": "b", "community": 0},
+                           {"id": "c", "community": 1}], "edges": []}
+        cov = compute_fbm_coverage(network_with_modules(graph), [{"named_features": {"a": 1, "zz": -1}}])
+        assert cov["n_in_network"] == 1 and cov["n_outside"] == 1
+        assert [m["hits"] for m in cov["modules"]] == [1, 0]
+        assert cov["modules"][0]["top_features"][0]["species"] == "A"
+
+    def test_empty_file(self):
+        net = network_with_modules({"nodes": [], "edges": []})
+        assert net["nodes"] == [] and net["modules"] == []
 
 
 class TestEmptyResult:
