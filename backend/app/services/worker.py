@@ -1,5 +1,6 @@
 """Standalone worker script — runs gpredomicspy in a subprocess so stdout is capturable."""
 
+import math
 import re
 import sys
 
@@ -179,6 +180,29 @@ def _named_clauses(clauses, features, feature_names):
             continue
         out.append({"coef": int(features.get(clause[0], 0)), "features": names})
     return out
+
+
+def _model_entry(ind, feature_names):
+    """One engine Individual as stored in results.json (metrics, features, clauses)."""
+    ind_features = ind.get_features()
+    entry = {
+        "metrics": dict(ind.get_metrics()),
+        "features": {str(k): int(v) for k, v in ind_features.items()},
+        "named_features": {
+            feature_names[int(idx)]: int(coef)
+            for idx, coef in ind_features.items()
+            if int(idx) < len(feature_names)
+        },
+    }
+    # OR (clause) languages: the terms of the model are clauses of features
+    # sharing one coefficient; classic models carry no clause keys.
+    ind_clauses = _model_clauses(ind)
+    if ind_clauses is not None:
+        entry["clauses"] = ind_clauses
+        entry["named_clauses"] = _named_clauses(
+            ind_clauses, {int(k): int(v) for k, v in ind_features.items()}, feature_names
+        )
+    return entry
 
 
 def _score_individual(ind, ctx):
@@ -499,6 +523,136 @@ def _run_sklearn_worker(param_yaml: dict, results_path: str):
     print(f"[worker] Results saved to {results_path}", flush=True)
 
 
+def _finite(value):
+    """JSON-safe numbers: NaN and infinities (e.g. the AUC of an absent class) become None."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    return value
+
+
+def _class_predictions(sample_names, labels, predicted, classes):
+    """Per-sample outcome of a multiclass model; unlabelled samples (-1) are kept, unscored."""
+    out = []
+    for name, real, pred in zip(sample_names, labels, predicted):
+        real, pred = int(real), int(pred)
+        known = 0 <= real < len(classes)
+        out.append({
+            "name": name,
+            "real": real if known else None,
+            "real_label": classes[real] if known else None,
+            "predicted": pred,
+            "predicted_label": classes[pred] if 0 <= pred < len(classes) else None,
+            "correct": (real == pred) if known else None,
+        })
+    return out
+
+
+def _run_multiclass_worker(param_path: str, param_yaml: dict, results_path: str):
+    """Run a multiclass job: one binary sub-model per sub-problem, combined into one classifier.
+
+    The results carry ``task: "multiclass"`` and a ``multiclass`` block instead of
+    the single best model and population of a two-class run.
+    """
+    import time as _time
+    import gpredomicspy
+
+    if not hasattr(gpredomicspy, "fit_multiclass"):
+        print("[error] The engine installed on this server does not support multiclass runs.", flush=True)
+        sys.exit(1)
+
+    gpredomicspy.init_logger("info")
+    t_wall_start = _time.monotonic()
+    param = gpredomicspy.Param()
+    param.load(param_path)
+
+    print("[worker] Starting gpredomics multiclass fit...", flush=True)
+    experiment = gpredomicspy.fit_multiclass(param)
+    fit_dur = _time.monotonic() - t_wall_start
+    print(f"[worker] Fit complete. ({fit_dur:.1f}s)", flush=True)
+
+    classes = list(experiment.classes())
+    feature_names = experiment.feature_names()
+    train = dict(experiment.train_metrics())
+    test = experiment.test_metrics()
+    test = dict(test) if test is not None else None
+
+    submodels = []
+    for i, sub in enumerate(experiment.submodels()):
+        sub = dict(sub)
+        entry = {
+            "index": i,
+            "positive": int(sub["positive"]),
+            "negative": None if sub["negative"] is None else int(sub["negative"]),
+            "positive_label": sub["positive_label"],
+            "negative_label": sub["negative_label"],
+            "margin_sd": sub["margin_sd"],
+            **_model_entry(sub["individual"], feature_names),
+            "train_auc": train["submodel_auc"][i],
+            "train_accuracy": train["submodel_accuracy"][i],
+        }
+        if test is not None:
+            entry["test_auc"] = test["submodel_auc"][i]
+            entry["test_accuracy"] = test["submodel_accuracy"][i]
+        submodels.append(entry)
+    if not submodels:
+        print(f"[error] {NO_MODEL_MESSAGE}", flush=True)
+        sys.exit(1)
+
+    predictions = {
+        "train": _class_predictions(
+            experiment.sample_names(), experiment.train_labels(), experiment.predict_train(), classes
+        ),
+    }
+    test_source = None
+    if test is not None:
+        predictions["test"] = _class_predictions(
+            experiment.test_sample_names(), experiment.test_labels(), experiment.predict_test(), classes
+        )
+        # No test files: the engine held out `holdout_ratio` of the training samples.
+        test_source = "test" if (param_yaml.get("data") or {}).get("Xtest") else "holdout"
+
+    used = sorted(int(f) for f in experiment.features())
+    results = _finite({
+        "task": "multiclass",
+        "engine": "gpredomics",
+        "fold_count": 1,
+        "generation_count": 0,
+        "execution_time": experiment.execution_time(),
+        "feature_names": feature_names,
+        "sample_names": experiment.sample_names(),
+        "population": [],
+        "population_size": 0,
+        "generation_tracking": [],
+        "epsilon": _model_epsilon(param_yaml),
+        "multiclass": {
+            "classes": classes,
+            "strategy": experiment.strategy(),
+            "aggregation": experiment.aggregation(),
+            "k": len(used),
+            "features": [feature_names[f] for f in used if f < len(feature_names)],
+            "train": train,
+            "test": test,
+            "test_source": test_source,
+            "submodels": submodels,
+            "predictions": predictions,
+        },
+        "timing": {
+            "phases": [{"label": "Multiclass fit", "duration_s": round(fit_dur, 2)}],
+            "wall_total_s": round(_time.monotonic() - t_wall_start, 2),
+        },
+    })
+    _save_results(results_path, results)
+    print(f"\n[worker] Results saved to {results_path}", flush=True)
+    try:
+        print(experiment.display_results())
+    except BaseException as e:  # a Rust panic is not an Exception
+        print(f"[worker] Warning: display_results() failed: {e}")
+
+
 NO_MODEL_MESSAGE = (
     "The engine produced no model.\n"
     "Beam search stops when a level has no valid model, typically when few features pass the "
@@ -541,6 +695,10 @@ def main():
         _run_sklearn_worker(_param_yaml, results_path)
         return
 
+    if (_param_yaml.get("general") or {}).get("task") == "multiclass":
+        _run_multiclass_worker(param_path, _param_yaml, results_path)
+        return
+
     import gpredomicspy
 
     # Initialize Rust logger so gpredomics progress output goes to stderr
@@ -571,28 +729,7 @@ def main():
     # Build full population data for results browsing
     population_data = []
     for i in range(len(best_pop)):
-        ind = best_pop.get_individual(i)
-        ind_metrics = dict(ind.get_metrics())
-        ind_features = ind.get_features()
-        named_features = {
-            feature_names[int(idx)]: int(coef)
-            for idx, coef in ind_features.items()
-            if int(idx) < len(feature_names)
-        }
-        entry = {
-            "rank": i,
-            "metrics": ind_metrics,
-            "features": {str(k): int(v) for k, v in ind_features.items()},
-            "named_features": named_features,
-        }
-        # OR (clause) languages: the terms of the model are clauses of features
-        # sharing one coefficient; classic models carry no clause keys.
-        ind_clauses = _model_clauses(ind)
-        if ind_clauses is not None:
-            entry["clauses"] = ind_clauses
-            entry["named_clauses"] = _named_clauses(
-                ind_clauses, {int(k): int(v) for k, v in ind_features.items()}, feature_names
-            )
+        entry = {"rank": i, **_model_entry(best_pop.get_individual(i), feature_names)}
         population_data.append(entry)
     extract_dur = _time.monotonic() - t_extract
     print(f"[worker] Population extracted: {len(population_data)} models. ({extract_dur:.1f}s)", flush=True)

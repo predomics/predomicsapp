@@ -127,8 +127,11 @@ async def _original_job_files(db: AsyncSession, project_id: str, job_id: str) ->
     return files
 
 
-def _prepare_config(config: RunConfig | dict, label: str = "") -> dict:
-    """Plain config dict, thread count capped to the server limit, GA selection checked."""
+def _prepare_config(config: RunConfig | dict, label: str = "", y_path: str = "") -> dict:
+    """Plain config dict, thread count capped to the server limit, GA selection checked.
+
+    With ``y_path``, a multiclass run is also checked against the labels and the engine.
+    """
     cfg = config.model_dump() if isinstance(config, RunConfig) else copy.deepcopy(config)
     general = cfg.setdefault("general", {})
     general["thread_number"] = jobs.effective_threads(general.get("thread_number", 4))
@@ -136,6 +139,8 @@ def _prepare_config(config: RunConfig | dict, label: str = "") -> dict:
     # generation: refuse it now, with the values to change.
     try:
         engine.check_ga_selection(cfg)
+        if y_path:
+            engine.check_multiclass(cfg, y_path)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"{label}: {exc}" if label else str(exc))
     return cfg
@@ -184,7 +189,7 @@ async def run_analysis(
     ytest_path = await _project_file_path(db, project_id, ytest_file_id, "y test")
     clinical_path = await _project_file_path(db, project_id, clinical_file_id, "clinical data")
 
-    config_dict = _prepare_config(config)
+    config_dict = _prepare_config(config, y_path=str(y_path))
 
     # Compute config hash for duplicate detection (nulls stripped for stability)
     config_hash = _compute_config_hash(config_dict, {
@@ -321,7 +326,7 @@ async def run_batch(
     clinical_path = await _project_file_path(db, project_id, clinical_file_id, "clinical data")
 
     batch_id = uuid.uuid4().hex[:12]
-    base_config = _prepare_config(config)
+    base_config = _prepare_config(config, y_path=str(y_path))
 
     # Build and validate every configuration before creating anything.
     planned = []
@@ -333,7 +338,7 @@ async def run_batch(
             name_parts.append(f"{key.split('.')[-1]}={val}")
         label = " ".join(name_parts)
         _validate_swept_config(cfg, label)
-        planned.append((_prepare_config(cfg, label), f"[Batch] {label}"))
+        planned.append((_prepare_config(cfg, label, y_path=str(y_path)), f"[Batch] {label}"))
 
     launches = []
     for cfg, job_name in planned:
@@ -536,7 +541,7 @@ async def rerun_job(
     ytest_path = ytest_file.disk_path if ytest_file else ""
     clinical_path = file_map["clinical"].disk_path if file_map["clinical"] else ""
 
-    config_dict = _prepare_config(original.config)
+    config_dict = _prepare_config(original.config, y_path=str(y_path))
     config_hash = _compute_config_hash(config_dict, {
         "x": xtrain.id, "y": ytrain.id,
         "xtest": xtest_file.id if xtest_file else "",

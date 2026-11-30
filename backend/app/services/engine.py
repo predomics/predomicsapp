@@ -47,6 +47,66 @@ def check_engine() -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Multiclass runs
+# ---------------------------------------------------------------------------
+
+# One-vs-one trains K(K-1)/2 sub-models; more labels than this is almost always a
+# continuous column picked as the class by mistake.
+MAX_CLASSES = 20
+
+
+def supports_multiclass() -> bool:
+    """True when the installed engine can run a multiclass job."""
+    return HAS_ENGINE and hasattr(gpredomicspy, "fit_multiclass")
+
+
+def is_multiclass(config: dict) -> bool:
+    return (config.get("general") or {}).get("task") == "multiclass"
+
+
+def multiclass_classes(config: dict, y_path: str) -> list[str]:
+    """Class names of a multiclass run, in the order the engine will code them (0..K-1).
+
+    The ``data.classes`` of the configuration if given, else the distinct labels of
+    the label file, sorted. Raises ValueError when there are fewer than three
+    classes or more than :data:`MAX_CLASSES`.
+    """
+    declared = [str(c).strip() for c in ((config.get("data") or {}).get("classes") or [])]
+    declared = [c for c in declared if c]
+    if declared:
+        classes = list(dict.fromkeys(declared))
+    else:
+        import pandas as pd
+
+        # Read as text: the engine matches the labels as they are written in the file.
+        labels = pd.read_csv(y_path, sep="\t", index_col=0, dtype=str)
+        if labels.shape[1] == 0:
+            raise ValueError("The label file has no label column.")
+        values = labels.iloc[:, 0].dropna().map(str.strip)
+        classes = sorted({v for v in values if v})
+    if len(classes) < 3:
+        raise ValueError(
+            f"A multiclass run needs at least three classes; the labels hold {len(classes)} "
+            f"({', '.join(classes) or 'none'}). Use a two-class run instead."
+        )
+    if len(classes) > MAX_CLASSES:
+        raise ValueError(
+            f"The labels hold {len(classes)} distinct values, more than the {MAX_CLASSES} classes "
+            "a multiclass run accepts. Check that the label column is a class, not a measurement."
+        )
+    return classes
+
+
+def check_multiclass(config: dict, y_path: str) -> None:
+    """Refuse a multiclass run the engine or the labels cannot honour (ValueError)."""
+    if not is_multiclass(config):
+        return
+    if HAS_ENGINE and not supports_multiclass():
+        raise ValueError("The engine installed on this server does not support multiclass runs.")
+    multiclass_classes(config, y_path)
+
+
+# ---------------------------------------------------------------------------
 # Effective settings (hardcoded defaults <- admin defaults <- user config)
 # ---------------------------------------------------------------------------
 
@@ -310,6 +370,7 @@ def capabilities() -> dict:
         missing += [f"data_type:{d}" for d in _csv(general["data_type"]) if d not in caps["data_types"]]
         missing += [f"language:{l}" for l in _csv(general["language"]) if l not in caps["languages"]]
     caps["missing"] = missing
+    caps["multiclass"] = supports_multiclass()
     caps["ok"] = bool(caps["available"]) and not missing
     caps.pop("errors", None)
     return caps
@@ -397,6 +458,12 @@ def write_param_yaml(
     # gpredomics reads the prevalence/log/ratio epsilon from `data_type_epsilon`;
     # the `epsilon` key alone is accepted but ignored by the engine.
     general["data_type_epsilon"] = general.get("epsilon", 1e-5)
+
+    # `task` is written for multiclass runs only: an engine without multiclass
+    # rejects the unknown key, which would fail two-class jobs too.
+    multiclass = general.pop("task", None) == "multiclass"
+    if multiclass:
+        general["task"] = "multiclass"
 
     # When fit is a regression function, disable class-based feature selection
     is_regression = general.get("fit") in REGRESSION_FIT_FUNCTIONS
@@ -519,6 +586,11 @@ def write_param_yaml(
         "ils": _merge("ils", {"max_iterations": 100, "perturbation_size": 3, "local_search_steps": 50, "max_no_improve": 20, "k_min": 1, "k_max": 50}),
         "gpu": gpu,
     }
+
+    if multiclass:
+        mc_cfg = _merge("multiclass", {"strategy": "ovo", "aggregation": "vote_tie_break"})
+        param["multiclass"] = {"strategy": mc_cfg["strategy"], "aggregation": mc_cfg["aggregation"]}
+        param["data"]["classes"] = multiclass_classes(config, y_path)
 
     # Add clinical integration config if enabled
     clinical_cfg = config.get("clinical", {})

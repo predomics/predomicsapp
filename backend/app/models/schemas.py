@@ -1,7 +1,7 @@
 """Pydantic schemas for API request/response models."""
 
 from __future__ import annotations
-from typing import Any, Optional, List, Dict
+from typing import Any, Optional, List, Dict, Literal
 from pydantic import BaseModel, Field, model_validator
 from enum import Enum
 
@@ -43,6 +43,8 @@ class FitFunction(str, Enum):
 
 
 REGRESSION_FIT_FUNCTIONS = {"spearman", "pearson", "rmse", "mutual_information"}
+# Algorithms run by scikit-learn rather than by gpredomics
+SKLEARN_ALGORITHMS = {"rf", "svm", "logistic", "xgboost", "lightgbm", "extra_trees", "adaboost", "knn"}
 
 
 class JobStatus(str, Enum):
@@ -57,6 +59,8 @@ class JobStatus(str, Enum):
 # ---------------------------------------------------------------------------
 
 class GeneralParams(BaseModel):
+    # None = two classes (or regression, according to `fit`); "multiclass" = three or more
+    task: Optional[Literal["binary", "multiclass"]] = None
     algo: Algorithm = Algorithm.ga
     language: str = "bin,ter,ratio"
     data_type: str = "raw,prev"
@@ -252,6 +256,13 @@ class VotingParams(BaseModel):
     complete_display: Optional[bool] = None
 
 
+class MulticlassParams(BaseModel):
+    """How a multiclass problem is split into binary ones and how their answers are combined."""
+    # ovo: one sub-model per pair of classes; ova: one per class against all the others
+    strategy: Literal["ovo", "ova"] = "ovo"
+    aggregation: Literal["vote", "vote_tie_break", "maximization"] = "vote_tie_break"
+
+
 class GpuParams(BaseModel):
     fallback_to_cpu: bool = True
     memory_policy: str = "Strict"
@@ -299,6 +310,29 @@ class RunConfig(BaseModel):
     importance: ImportanceParams = ImportanceParams()
     voting: VotingParams = VotingParams()
     gpu: GpuParams = GpuParams()
+    multiclass: MulticlassParams = MulticlassParams()
+
+    @model_validator(mode="after")
+    def _multiclass_limits(self):
+        """What a multiclass run cannot be combined with, refused before the job starts."""
+        if self.general.task != "multiclass":
+            return self
+        algo = self.general.algo.value if hasattr(self.general.algo, "value") else str(self.general.algo)
+        if algo in SKLEARN_ALGORITHMS:
+            raise ValueError(
+                f"Multiclass runs need a gpredomics algorithm (ga, beam, mcmc, aco, sa, lasso, ils), not '{algo}'."
+            )
+        fit = self.general.fit.value if hasattr(self.general.fit, "value") else str(self.general.fit)
+        if fit in REGRESSION_FIT_FUNCTIONS:
+            raise ValueError(f"Fit function '{fit}' is for a continuous target, not for a multiclass run.")
+        if self.general.cv:
+            raise ValueError(
+                "Cross-validation (general.cv) is not available for multiclass runs yet: "
+                "use a test set or data.holdout_ratio."
+            )
+        if self.clinical.enabled:
+            raise ValueError("Clinical integration is not available for multiclass runs.")
+        return self
 
     @model_validator(mode="after")
     def _or_languages_need_beam(self):

@@ -99,6 +99,15 @@ def clear_cache() -> None:
 
 def build_summary(results: dict) -> dict:
     best = results.get("best_individual") or {}
+    multiclass = results.get("multiclass") or {}
+    if multiclass:
+        # No single best model: the headline numbers describe the combined classifier.
+        scored = multiclass.get("test") or multiclass.get("train") or {}
+        best = {
+            "auc": (multiclass.get("train") or {}).get("mean_submodel_auc"),
+            "k": multiclass.get("k"),
+            "fit": scored.get("accuracy"),
+        }
     return {
         "fold_count": results.get("fold_count", 0),
         "generation_count": results.get("generation_count", 0),
@@ -109,6 +118,7 @@ def build_summary(results: dict) -> dict:
         "best_k": best.get("k"),
         "best_fit": best.get("fit"),
         "regression": bool(results.get("regression")),
+        "multiclass": bool(multiclass),
         "mock": bool(results.get("mock")),
     }
 
