@@ -711,6 +711,8 @@ async def get_job_detail(
         raise HTTPException(status_code=404, detail="Results not found")
 
     best = results.get("best_individual", {})
+    # Same headline numbers as the job list (a multiclass job has no single best model).
+    headline = results_io.build_summary(results)
     tracking = results.get("generation_tracking") or []
     test_auc = tracking[-1].get("best_auc_test") if tracking and isinstance(tracking[-1], dict) else None
     return ExperimentDetail(
@@ -722,8 +724,8 @@ async def get_job_detail(
         execution_time=results.get("execution_time", 0),
         feature_count=len(results.get("feature_names", [])),
         sample_count=len(results.get("sample_names", [])),
-        best_auc=best.get("auc"),
-        best_k=best.get("k"),
+        best_auc=headline.get("best_auc"),
+        best_k=headline.get("best_k"),
         best_auc_test=test_auc if isinstance(test_auc, (int, float)) and test_auc > 0 else None,
         feature_names=results.get("feature_names", []),
         sample_names=results.get("sample_names", []),

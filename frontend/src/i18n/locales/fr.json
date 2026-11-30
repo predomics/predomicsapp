@@ -648,7 +648,55 @@
     "copresenceTopHint": "Nombre de variables les plus prévalentes affichées dans les graphiques (0 = toutes). Les statistiques et le tableau des paires utilisent toujours toutes les variables.",
     "foldAll": "Tout replier",
     "unfoldAll": "Tout déplier",
-    "insightsAnnotationsPending": "La taxonomie des variables est encore en cours de récupération : les insights biologiques sont incomplets. Rouvrez cet onglet dans une ou deux minutes."
+    "insightsAnnotationsPending": "La taxonomie des variables est encore en cours de récupération : les insights biologiques sont incomplets. Rouvrez cet onglet dans une ou deux minutes.",
+    "multiclass": "Multiclasse",
+    "mcIntro": "{classes} classes, séparées par {models} modèles à deux classes.",
+    "mcStrategy": {
+      "ovo": "Un modèle par paire de classes (un-contre-un).",
+      "ova": "Un modèle par classe, contre toutes les autres (un-contre-tous)."
+    },
+    "mcAggregation": {
+      "vote": "Chaque modèle vote pour une classe ; les égalités vont à la classe la plus fréquente.",
+      "vote_tie_break": "Chaque modèle vote pour une classe ; les égalités vont à la classe votée avec le plus de confiance.",
+      "maximization": "La classe dont la confiance cumulée est la plus grande l'emporte."
+    },
+    "mcAccuracy": "Exactitude",
+    "mcBalancedAccuracy": "Exactitude équilibrée",
+    "mcMacroF1": "F1 macro",
+    "mcMacroPrecision": "Précision macro",
+    "mcMacroRecall": "Rappel macro",
+    "mcMeanAuc": "AUC moyenne des modèles à deux classes",
+    "mcFeatures": "Variables utilisées, tous modèles confondus",
+    "mcScoredOnTest": "Mesuré sur les {n} échantillons de test, que les modèles n'ont pas vus pendant l'apprentissage.",
+    "mcScoredOnHoldout": "Mesuré sur {n} échantillons mis de côté avant l'apprentissage.",
+    "mcScoredOnTrain": "Mesuré sur les échantillons d'apprentissage : il n'y a pas de données de test, ces chiffres sont donc optimistes.",
+    "mcPerformance": "Performance",
+    "mcMetric": "Métrique",
+    "mcTrain": "Apprentissage",
+    "mcTest": "Test",
+    "mcHoldout": "Mis de côté",
+    "mcSampleSet": "Échantillons affichés",
+    "mcConfusion": "Matrice de confusion",
+    "mcConfusionDesc": "Chaque ligne est une classe réelle, chaque colonne la classe prédite. La diagonale contient les échantillons bien classés.",
+    "mcTrueClass": "Classe réelle",
+    "mcPredicted": "Prédite",
+    "mcRecall": "Rappel",
+    "mcPrecision": "Précision",
+    "mcCellTitle": "{n} échantillons de la classe {real} prédits {predicted}",
+    "mcSubmodels": "Modèles à deux classes",
+    "mcSubmodelsDesc": "Chaque modèle donne un score à un échantillon ; à partir de son seuil il répond la première classe, en dessous la seconde. L'AUC est mesurée sur les échantillons de ses deux classes.",
+    "mcProblem": "Sépare",
+    "mcModel": "Modèle",
+    "mcVs": "de",
+    "mcTheRest": "les autres classes",
+    "mcTrainAuc": "AUC d'apprentissage",
+    "mcTestAuc": "AUC {set}",
+    "mcDetails": "Détails",
+    "mcHide": "Masquer",
+    "mcErrors": "Échantillons mal classés ({n} sur {total})",
+    "mcNoErrors": "Tous les échantillons sont bien classés.",
+    "mcSample": "Échantillon",
+    "mcShowAllErrors": "Afficher les {n} autres"
   },
   "meta": {
     "title": "Méta-Analyse Multi-Cohortes",
@@ -1430,6 +1478,7 @@
   },
   "paramCategories": {
     "general": "Général",
+    "multiclass": "Multiclasse",
     "ga": "Algorithme génétique",
     "beam": "Recherche en faisceau",
     "mcmc": "MCMC",
@@ -1472,6 +1521,14 @@
           "extra_trees": "Extra Trees",
           "adaboost": "AdaBoost",
           "knn": "KNN"
+        }
+      },
+      "task": {
+        "label": "Classes",
+        "desc": "Nombre de classes dans les étiquettes. Avec trois classes ou plus, le problème est découpé en problèmes à deux classes ; un petit modèle est appris pour chacun et leurs réponses sont combinées en une seule classe.",
+        "opt": {
+          "binary": "Deux classes",
+          "multiclass": "Trois ou plus (multiclasse)"
         }
       },
       "fit": {
@@ -1574,6 +1631,25 @@
       "display_colorful": {
         "label": "Sortie en couleur",
         "desc": "Active les codes couleur ANSI dans la sortie console pour faciliter la lecture."
+      }
+    },
+    "multiclass": {
+      "strategy": {
+        "label": "Décomposition",
+        "desc": "Façon de découper les classes en problèmes à deux classes. Un-contre-un apprend un modèle pour chaque paire de classes, sur les seuls échantillons de cette paire : K(K-1)/2 modèles. Un-contre-tous apprend un modèle pour chaque classe contre toutes les autres réunies : K modèles.",
+        "opt": {
+          "ovo": "Un-contre-un (chaque paire de classes)",
+          "ova": "Un-contre-tous (chaque classe contre les autres)"
+        }
+      },
+      "aggregation": {
+        "label": "Agrégation",
+        "desc": "Façon de combiner les réponses des modèles à deux classes en une seule classe. Vote : chaque modèle vote pour une classe et les égalités vont à la classe la plus fréquente. Vote avec départage : les égalités vont à la classe votée avec la plus grande confiance. Maximisation : la classe dont la confiance cumulée est la plus grande l'emporte, sans compter les votes.",
+        "opt": {
+          "vote_tie_break": "Vote, égalités départagées par la confiance",
+          "vote": "Vote",
+          "maximization": "Plus grande confiance cumulée"
+        }
       }
     },
     "ga": {

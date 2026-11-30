@@ -280,8 +280,9 @@ describe('parameter validation', () => {
 describe('parameter form shape', () => {
   it('shows a short list of essentials for the default algorithm', () => {
     const basicsFor = (cat) => PARAM_DEFS.filter(p => p.category === cat && p.level === 'basic').length
-    expect(basicsFor('general')).toBeLessThanOrEqual(6)
-    expect(basicsFor('general') + basicsFor('ga')).toBeLessThanOrEqual(10)
+    // 7 since multiclass: whether the labels hold two classes or more is a choice a first run must make
+    expect(basicsFor('general')).toBeLessThanOrEqual(7)
+    expect(basicsFor('general') + basicsFor('ga')).toBeLessThanOrEqual(11)
     for (const id of ESSENTIAL_PARAMS) expect(PARAM_INDEX[id], id).toBeTruthy()
   })
 

@@ -128,7 +128,14 @@ class TestParamYaml:
         cfg = {"general": {"task": "multiclass"}, "data": {"classes": ["control", "adenoma", "cancer"]}}
         assert self._yaml(cfg, y_path, tmp_path)["data"]["classes"] == ["control", "adenoma", "cancer"]
 
-    def test_fewer_than_three_classes_is_refused(self, tmp_path):
+    def test_display_names_are_not_taken_for_labels(self, tmp_path):
+        # The Data tab stores renamed classes in data.classes; the engine needs the file's labels.
+        y_path = _write_labels(tmp_path / "y.tsv", ["0", "1", "2", "2"])
+        cfg = {"general": {"task": "multiclass"}, "data": {"classes": ["Healthy", "Adenoma", "Cancer"]}}
+        assert self._yaml(cfg, y_path, tmp_path)["data"]["classes"] == ["0", "1", "2"]
+
+    def test_fewer_than_three_classes_is_refused(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ml_engine, "supports_multiclass", lambda: True)
         y_path = _write_labels(tmp_path / "y.tsv", ["0", "1", "1", "0"])
         with pytest.raises(ValueError, match="at least three classes"):
             ml_engine.check_multiclass({"general": {"task": "multiclass"}}, y_path)

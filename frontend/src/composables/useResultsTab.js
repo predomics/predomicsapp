@@ -102,7 +102,7 @@ export function createResultsState() {
   const mspAnnotations = ref({})
   const moduleFilterData = ref(null)
   const SUB_TABS = ['insights', 'summary', 'bestmodel', 'population', 'jury', 'comparative', 'copresence',
-    'enrichment', 'ecosystem', 'stability', 'pheromone', 'exploration', 'basket', 'console']
+    'enrichment', 'ecosystem', 'stability', 'pheromone', 'exploration', 'basket', 'console', 'multiclass']
   // The open section is part of the URL (?tab=…): it survives a refresh and the back button.
   const subTab = ref(SUB_TABS.includes(route.query.tab) ? route.query.tab : 'insights')
   const selectedJobId = ref('')
@@ -247,6 +247,9 @@ export function createResultsState() {
   const selectedJobInfo = computed(() => {
     return jobs.value.find(j => j.job_id === selectedJobId.value) || null
   })
+
+  // Multiclass jobs: several two-class models combined into one classifier
+  const isMulticlassJob = computed(() => !!fullResults.value?.multiclass)
 
   // Regression mode detection for the selected job
   const isRegressionJob = computed(() => {
@@ -2936,7 +2939,7 @@ export function createResultsState() {
       }
 
       // A section that does not exist for this job (e.g. jury) falls back to the first one.
-      if (!tabAvailable(subTab.value)) subTab.value = 'insights'
+      if (!tabAvailable(subTab.value)) subTab.value = isMulticlassJob.value ? 'multiclass' : 'insights'
       await nextTick()
       renderActiveTab()
       // Species names are optional and can take minutes on a cold annotation
@@ -2957,6 +2960,9 @@ export function createResultsState() {
   }
 
   function tabAvailable(tab) {
+    // A multiclass job has no single best model or population: it has its own section.
+    if (isMulticlassJob.value) return tab === 'multiclass' || tab === 'console'
+    if (tab === 'multiclass') return false
     if (tab === 'jury') return !!juryData.value
     if (tab === 'copresence' || tab === 'stability') return population.value.length > 1
     if (tab === 'pheromone') return !!(pheromoneData.value && pheromoneData.value.length > 0)
@@ -3777,6 +3783,7 @@ export function createResultsState() {
     isInBasket,
     isLive,
     isRegressionJob,
+    isMulticlassJob,
     jobAriaSort,
     jobColor,
     jobLabel,

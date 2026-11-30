@@ -249,6 +249,20 @@ watch(() => [props.projectId, props.jobId, JSON.stringify(props.params)], load)
 .eco-coverage-strong {
   font-weight: 600;
 }
+.btn-sm {
+  padding: 0.3rem 0.7rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.btn-outline {
+  background: transparent;
+  border: 1px solid var(--border, #ccc);
+  color: var(--text-secondary, #666);
+}
+.btn-outline:hover {
+  color: var(--text-primary, #222);
+}
 .eco-coverage-species {
   color: var(--text-secondary, #666);
 }

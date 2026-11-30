@@ -163,10 +163,10 @@ describe('results view, split by sub-tab', () => {
     const script = /<script setup>([\s\S]*?)<\/script>/.exec(view)[1]
     const lazy = [...script.matchAll(/const (\w+) = defineAsyncComponent\(\(\) => import\('([^']+)'\)\)/g)].map(m => m[1])
     expect(lazy.sort()).toEqual(['BasketTab', 'BestModelTab', 'CoPresenceTab', 'ComparativeTab', 'ConsoleLogTab', 'EcosystemTab',
-      'EnrichmentTab', 'ExplorationTab', 'InsightsTab', 'JuryTab', 'PheromoneTab', 'PopulationTab', 'StabilityTab', 'SummaryTab'])
+      'EnrichmentTab', 'ExplorationTab', 'InsightsTab', 'JuryTab', 'MulticlassResults', 'PheromoneTab', 'PopulationTab', 'StabilityTab', 'SummaryTab'])
     expect(script).not.toMatch(/import \w+Tab from/)
     expect(script.split('\n').length).toBeLessThan(120)
-    for (const name of lazy.filter(n => !['EcosystemTab', 'EnrichmentTab', 'InsightsTab', 'StabilityTab'].includes(n))) {
+    for (const name of lazy.filter(n => !['EcosystemTab', 'EnrichmentTab', 'InsightsTab', 'MulticlassResults', 'StabilityTab'].includes(n))) {
       const sfc = fs.readFileSync(path.join(SRC, 'components/results/tabs', `${name}.vue`), 'utf8')
       expect(sfc, name).toContain('useResults()')
       expect(sfc, name).not.toMatch(/<style/)

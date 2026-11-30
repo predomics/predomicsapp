@@ -67,23 +67,25 @@ def is_multiclass(config: dict) -> bool:
 def multiclass_classes(config: dict, y_path: str) -> list[str]:
     """Class names of a multiclass run, in the order the engine will code them (0..K-1).
 
-    The ``data.classes`` of the configuration if given, else the distinct labels of
-    the label file, sorted. Raises ValueError when there are fewer than three
-    classes or more than :data:`MAX_CLASSES`.
-    """
-    declared = [str(c).strip() for c in ((config.get("data") or {}).get("classes") or [])]
-    declared = [c for c in declared if c]
-    if declared:
-        classes = list(dict.fromkeys(declared))
-    else:
-        import pandas as pd
+    The engine matches these names against the labels as written in the label file,
+    so they are read from the file. ``data.classes`` only sets their order, and only
+    when it names exactly the labels of the file: in two-class runs that setting
+    holds display names, which need not be the labels.
 
-        # Read as text: the engine matches the labels as they are written in the file.
-        labels = pd.read_csv(y_path, sep="\t", index_col=0, dtype=str)
-        if labels.shape[1] == 0:
-            raise ValueError("The label file has no label column.")
-        values = labels.iloc[:, 0].dropna().map(str.strip)
-        classes = sorted({v for v in values if v})
+    Raises ValueError when there are fewer than three classes or more than
+    :data:`MAX_CLASSES`.
+    """
+    import pandas as pd
+
+    labels = pd.read_csv(y_path, sep="\t", index_col=0, dtype=str)
+    if labels.shape[1] == 0:
+        raise ValueError("The label file has no label column.")
+    values = labels.iloc[:, 0].dropna().map(str.strip)
+    classes = sorted({v for v in values if v})
+    declared = [str(c).strip() for c in ((config.get("data") or {}).get("classes") or [])]
+    declared = list(dict.fromkeys(c for c in declared if c))
+    if set(declared) == set(classes):
+        classes = declared
     if len(classes) < 3:
         raise ValueError(
             f"A multiclass run needs at least three classes; the labels hold {len(classes)} "
@@ -591,6 +593,10 @@ def write_param_yaml(
         mc_cfg = _merge("multiclass", {"strategy": "ovo", "aggregation": "vote_tie_break"})
         param["multiclass"] = {"strategy": mc_cfg["strategy"], "aggregation": mc_cfg["aggregation"]}
         param["data"]["classes"] = multiclass_classes(config, y_path)
+        # The sub-models are combined by the aggregation rule; a jury or an importance
+        # computed inside each sub-problem would be paid for and never shown.
+        param["voting"]["vote"] = False
+        param["importance"]["compute_importance"] = False
 
     # Add clinical integration config if enabled
     clinical_cfg = config.get("clinical", {})

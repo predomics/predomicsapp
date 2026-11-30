@@ -34,6 +34,7 @@ export const CATEGORIES = [
   { id: 'extra_trees', label: 'Extra Trees', colorVar: '--cat-extra_trees', algoFilter: 'extra_trees' },
   { id: 'adaboost', label: 'AdaBoost', colorVar: '--cat-adaboost', algoFilter: 'adaboost' },
   { id: 'knn', label: 'KNN', colorVar: '--cat-knn', algoFilter: 'knn' },
+  { id: 'multiclass', label: 'Multiclass', colorVar: '--cat-multiclass', enabledWhen: { key: 'general.task', value: 'multiclass' } },
   { id: 'cv', label: 'Cross-Validation', colorVar: '--cat-cv', enabledBy: 'general.cv' },
   { id: 'clinical', label: 'Clinical Integration', colorVar: '--cat-clinical', enabledBy: 'clinical.enabled' },
   { id: 'importance', label: 'Feature Importance', colorVar: '--cat-importance', gpredomicsOnly: true },
@@ -51,6 +52,13 @@ export const PARAM_DEFS = [
       { value: 'rf', label: 'Random Forest' }, { value: 'svm', label: 'SVM' }, { value: 'logistic', label: 'Logistic Regression' },
       { value: 'xgboost', label: 'XGBoost' }, { value: 'lightgbm', label: 'LightGBM' }, { value: 'extra_trees', label: 'Extra Trees' },
       { value: 'adaboost', label: 'AdaBoost' }, { value: 'knn', label: 'KNN' },
+    ],
+  },
+  {
+    key: 'task', label: 'Classes', category: 'general', level: 'basic', inputType: 'select', defaultValue: 'binary',
+    description: 'How many classes the labels hold. With three or more, the problem is split into two-class problems; one small model is learned for each and their answers are combined into one class.',
+    options: [
+      { value: 'binary', label: 'Two classes' }, { value: 'multiclass', label: 'Three or more (multiclass)' },
     ],
   },
   {
@@ -461,6 +469,21 @@ export const PARAM_DEFS = [
     options: [{ value: 'uniform', label: 'Uniform' }, { value: 'distance', label: 'Distance-weighted' }],
   },
 
+  // ===================== MULTICLASS (2) =====================
+  {
+    key: 'strategy', label: 'Decomposition', category: 'multiclass', level: 'basic', inputType: 'select', defaultValue: 'ovo',
+    description: 'How the classes are split into two-class problems. One-vs-one learns a model for each pair of classes, on the samples of that pair only: K(K-1)/2 models. One-vs-all learns a model for each class against all the others pooled: K models.',
+    options: [
+      { value: 'ovo', label: 'One-vs-one (each pair of classes)' }, { value: 'ova', label: 'One-vs-all (each class against the rest)' },
+    ],
+  },
+  {
+    key: 'aggregation', label: 'Aggregation', category: 'multiclass', level: 'basic', inputType: 'select', defaultValue: 'vote_tie_break',
+    description: 'How the answers of the two-class models are combined into one class. Vote: each model votes for a class and ties go to the most frequent class. Vote with tie-break: ties go to the class voted for with the largest confidence. Maximization: the class with the largest summed confidence wins, without counting votes.',
+    options: [
+      { value: 'vote_tie_break', label: 'Vote, ties by confidence' }, { value: 'vote', label: 'Vote' }, { value: 'maximization', label: 'Largest summed confidence' },
+    ],
+  },
   // ===================== CV (7) =====================
   {
     key: 'outer_folds', label: 'Outer folds', category: 'cv', level: 'basic', inputType: 'number', defaultValue: 5,
@@ -616,7 +639,7 @@ export const PARAM_DEFS = [
  * choose, per algorithm. Everything else keeps a sensible default.
  */
 export const ESSENTIAL_PARAMS = new Set([
-  'general.algo', 'general.fit', 'general.language', 'general.data_type', 'general.seed', 'general.cv',
+  'general.algo', 'general.task', 'general.fit', 'general.language', 'general.data_type', 'general.seed', 'general.cv',
   'ga.population_size', 'ga.max_epochs', 'ga.k_min', 'ga.k_max',
   'beam.k_start', 'beam.k_stop',
   'mcmc.n_iter', 'mcmc.n_burn',
@@ -632,6 +655,7 @@ export const ESSENTIAL_PARAMS = new Set([
   'extra_trees.n_estimators', 'extra_trees.max_depth',
   'adaboost.n_estimators', 'adaboost.learning_rate',
   'knn.n_neighbors', 'knn.weights',
+  'multiclass.strategy', 'multiclass.aggregation',
   'cv.outer_folds',
   'importance.compute_importance',
   'voting.vote',

@@ -648,7 +648,55 @@
     "copresenceTopHint": "Number of most prevalent features drawn in the charts (0 = all). Statistics and the pairs table always use all features.",
     "foldAll": "Fold all",
     "unfoldAll": "Unfold all",
-    "insightsAnnotationsPending": "Taxonomy of the features is still being fetched, so the biological insights are incomplete. Open this tab again in a minute or two."
+    "insightsAnnotationsPending": "Taxonomy of the features is still being fetched, so the biological insights are incomplete. Open this tab again in a minute or two.",
+    "multiclass": "Multiclass",
+    "mcIntro": "{classes} classes, separated by {models} two-class models.",
+    "mcStrategy": {
+      "ovo": "One model per pair of classes (one-vs-one).",
+      "ova": "One model per class, against all the others (one-vs-all)."
+    },
+    "mcAggregation": {
+      "vote": "Each model votes for a class; ties go to the most frequent class.",
+      "vote_tie_break": "Each model votes for a class; ties go to the class voted for with the most confidence.",
+      "maximization": "The class with the largest summed confidence wins."
+    },
+    "mcAccuracy": "Accuracy",
+    "mcBalancedAccuracy": "Balanced accuracy",
+    "mcMacroF1": "Macro F1",
+    "mcMacroPrecision": "Macro precision",
+    "mcMacroRecall": "Macro recall",
+    "mcMeanAuc": "Mean AUC of the two-class models",
+    "mcFeatures": "Features used, all models together",
+    "mcScoredOnTest": "Measured on the {n} test samples, which the models did not learn from.",
+    "mcScoredOnHoldout": "Measured on {n} samples held out from the training data before learning.",
+    "mcScoredOnTrain": "Measured on the training samples: there is no test data, so these numbers are optimistic.",
+    "mcPerformance": "Performance",
+    "mcMetric": "Metric",
+    "mcTrain": "Training",
+    "mcTest": "Test",
+    "mcHoldout": "Holdout",
+    "mcSampleSet": "Samples shown",
+    "mcConfusion": "Confusion matrix",
+    "mcConfusionDesc": "Each row is a true class, each column the class predicted. The diagonal holds the samples classified correctly.",
+    "mcTrueClass": "True class",
+    "mcPredicted": "Predicted",
+    "mcRecall": "Recall",
+    "mcPrecision": "Precision",
+    "mcCellTitle": "{n} samples of class {real} predicted as {predicted}",
+    "mcSubmodels": "Two-class models",
+    "mcSubmodelsDesc": "Each model scores a sample; at or above its threshold it answers the first class, below it the second. AUC is measured on the samples of its own two classes.",
+    "mcProblem": "Separates",
+    "mcModel": "Model",
+    "mcVs": "from",
+    "mcTheRest": "the other classes",
+    "mcTrainAuc": "Training AUC",
+    "mcTestAuc": "{set} AUC",
+    "mcDetails": "Details",
+    "mcHide": "Hide",
+    "mcErrors": "Misclassified samples ({n} of {total})",
+    "mcNoErrors": "Every sample is classified correctly.",
+    "mcSample": "Sample",
+    "mcShowAllErrors": "Show {n} more"
   },
   "meta": {
     "title": "Multi-Cohort Meta-Analysis",
@@ -1430,6 +1478,7 @@
   },
   "paramCategories": {
     "general": "General",
+    "multiclass": "Multiclass",
     "ga": "Genetic Algorithm",
     "beam": "Beam Search",
     "mcmc": "MCMC",
@@ -1472,6 +1521,14 @@
           "extra_trees": "Extra Trees",
           "adaboost": "AdaBoost",
           "knn": "KNN"
+        }
+      },
+      "task": {
+        "label": "Classes",
+        "desc": "How many classes the labels hold. With three or more, the problem is split into two-class problems; one small model is learned for each and their answers are combined into one class.",
+        "opt": {
+          "binary": "Two classes",
+          "multiclass": "Three or more (multiclass)"
         }
       },
       "fit": {
@@ -1574,6 +1631,25 @@
       "display_colorful": {
         "label": "Colorful output",
         "desc": "Enable ANSI color codes in the console output for easier reading."
+      }
+    },
+    "multiclass": {
+      "strategy": {
+        "label": "Decomposition",
+        "desc": "How the classes are split into two-class problems. One-vs-one learns a model for each pair of classes, on the samples of that pair only: K(K-1)/2 models. One-vs-all learns a model for each class against all the others pooled: K models.",
+        "opt": {
+          "ovo": "One-vs-one (each pair of classes)",
+          "ova": "One-vs-all (each class against the rest)"
+        }
+      },
+      "aggregation": {
+        "label": "Aggregation",
+        "desc": "How the answers of the two-class models are combined into one class. Vote: each model votes for a class and ties go to the most frequent class. Vote with tie-break: ties go to the class voted for with the largest confidence. Maximization: the class with the largest summed confidence wins, without counting votes.",
+        "opt": {
+          "vote_tie_break": "Vote, ties by confidence",
+          "vote": "Vote",
+          "maximization": "Largest summed confidence"
+        }
       }
     },
     "ga": {

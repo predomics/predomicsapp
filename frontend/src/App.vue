@@ -186,6 +186,8 @@ function handleLogout() {
   --cat-beam-bar:       hsla(30, 80%, 50%, 0.70);
   --cat-mcmc:           hsla(280, 50%, 55%, 0.08);
   --cat-mcmc-bar:       hsla(280, 50%, 55%, 0.70);
+  --cat-multiclass:     hsla(265, 50%, 52%, 0.08);
+  --cat-multiclass-bar: hsla(265, 50%, 52%, 0.70);
   --cat-cv:             hsla(195, 60%, 48%, 0.08);
   --cat-cv-bar:         hsla(195, 60%, 48%, 0.70);
   --cat-importance:     hsla(350, 60%, 55%, 0.08);
@@ -327,6 +329,8 @@ function handleLogout() {
   --cat-beam-bar:       hsla(30, 80%, 65%, 0.80);
   --cat-mcmc:           hsla(280, 50%, 60%, 0.12);
   --cat-mcmc-bar:       hsla(280, 50%, 70%, 0.80);
+  --cat-multiclass:     hsla(265, 50%, 60%, 0.12);
+  --cat-multiclass-bar: hsla(265, 55%, 70%, 0.80);
   --cat-cv:             hsla(195, 60%, 55%, 0.12);
   --cat-cv-bar:         hsla(195, 60%, 65%, 0.80);
   --cat-importance:     hsla(350, 60%, 60%, 0.12);

@@ -152,36 +152,37 @@
 
     <!-- Sub-tabs -->
     <div class="sub-tabs" v-if="detail" role="tablist" :aria-label="$t('results.sectionsLabel')">
-      <button type="button" role="tab" :aria-selected="subTab === 'insights'" :class="{ active: subTab === 'insights' }" @click="subTab = 'insights'">{{ $t('results.insights') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'summary'" :class="{ active: subTab === 'summary' }" @click="subTab = 'summary'">{{ $t('results.summary') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'bestmodel'" :class="{ active: subTab === 'bestmodel' }" @click="subTab = 'bestmodel'">{{ $t('results.bestModel') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'population'" :class="{ active: subTab === 'population' }" @click="subTab = 'population'">{{ $t('results.population') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'jury'" v-if="juryData" :class="{ active: subTab === 'jury' }" @click="subTab = 'jury'">{{ $t('results.jury') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'comparative'" :class="{ active: subTab === 'comparative' }" @click="subTab = 'comparative'">{{ $t('results.comparative') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'copresence'" v-if="population.length > 1" :class="{ active: subTab === 'copresence' }" @click="subTab = 'copresence'">{{ $t('results.copresence') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'enrichment'" :class="{ active: subTab === 'enrichment' }" @click="subTab = 'enrichment'">{{ $t('results.enrichment') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'ecosystem'" :class="{ active: subTab === 'ecosystem' }" @click="subTab = 'ecosystem'">{{ $t('results.ecosystem') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'stability'" v-if="population.length > 1" :class="{ active: subTab === 'stability' }" @click="subTab = 'stability'">{{ $t('results.stability') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'pheromone'" v-if="pheromoneData && pheromoneData.length > 0" :class="{ active: subTab === 'pheromone' }" @click="subTab = 'pheromone'">{{ $t('results.pheromone') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'exploration'" v-if="hasExplorationData" :class="{ active: subTab === 'exploration' }" @click="subTab = 'exploration'">{{ $t('results.exploration') }}</button>
-      <button type="button" role="tab" :aria-selected="subTab === 'basket'" :class="{ active: subTab === 'basket' }" @click="subTab = 'basket'">{{ $t('results.basket') }}<span v-if="basketCount > 0" class="basket-badge">{{ basketCount }}</span></button>
+      <button type="button" role="tab" :aria-selected="subTab === 'multiclass'" v-if="isMulticlassJob" :class="{ active: subTab === 'multiclass' }" @click="subTab = 'multiclass'">{{ $t('results.multiclass') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'insights'" v-show="!isMulticlassJob" :class="{ active: subTab === 'insights' }" @click="subTab = 'insights'">{{ $t('results.insights') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'summary'" v-show="!isMulticlassJob" :class="{ active: subTab === 'summary' }" @click="subTab = 'summary'">{{ $t('results.summary') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'bestmodel'" v-show="!isMulticlassJob" :class="{ active: subTab === 'bestmodel' }" @click="subTab = 'bestmodel'">{{ $t('results.bestModel') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'population'" v-show="!isMulticlassJob" :class="{ active: subTab === 'population' }" @click="subTab = 'population'">{{ $t('results.population') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'jury'" v-show="!isMulticlassJob" v-if="juryData" :class="{ active: subTab === 'jury' }" @click="subTab = 'jury'">{{ $t('results.jury') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'comparative'" v-show="!isMulticlassJob" :class="{ active: subTab === 'comparative' }" @click="subTab = 'comparative'">{{ $t('results.comparative') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'copresence'" v-show="!isMulticlassJob" v-if="population.length > 1" :class="{ active: subTab === 'copresence' }" @click="subTab = 'copresence'">{{ $t('results.copresence') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'enrichment'" v-show="!isMulticlassJob" :class="{ active: subTab === 'enrichment' }" @click="subTab = 'enrichment'">{{ $t('results.enrichment') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'ecosystem'" v-show="!isMulticlassJob" :class="{ active: subTab === 'ecosystem' }" @click="subTab = 'ecosystem'">{{ $t('results.ecosystem') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'stability'" v-show="!isMulticlassJob" v-if="population.length > 1" :class="{ active: subTab === 'stability' }" @click="subTab = 'stability'">{{ $t('results.stability') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'pheromone'" v-show="!isMulticlassJob" v-if="pheromoneData && pheromoneData.length > 0" :class="{ active: subTab === 'pheromone' }" @click="subTab = 'pheromone'">{{ $t('results.pheromone') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'exploration'" v-show="!isMulticlassJob" v-if="hasExplorationData" :class="{ active: subTab === 'exploration' }" @click="subTab = 'exploration'">{{ $t('results.exploration') }}</button>
+      <button type="button" role="tab" :aria-selected="subTab === 'basket'" v-show="!isMulticlassJob" :class="{ active: subTab === 'basket' }" @click="subTab = 'basket'">{{ $t('results.basket') }}<span v-if="basketCount > 0" class="basket-badge">{{ basketCount }}</span></button>
       <button type="button" role="tab" :aria-selected="subTab === 'console'" :class="{ active: subTab === 'console' }" @click="subTab = 'console'; loadConsoleLog()">{{ $t('results.console') }}</button>
       <div class="export-dropdown-wrap" v-if="detail" ref="exportWrapEl" @keydown.escape="exportMenuOpen = false">
         <button type="button" class="btn-sm btn-export" aria-haspopup="true" :aria-expanded="exportMenuOpen ? 'true' : 'false'" @click="exportMenuOpen = !exportMenuOpen">
           <span aria-hidden="true">&#8615;</span> {{ exporting ? $t('results.exporting') : $t('results.export') }}
         </button>
         <div class="export-menu" v-if="exportMenuOpen" role="menu">
-          <button type="button" role="menuitem" @click="doExport('report')">{{ $t('results.htmlReport') }}</button>
-          <button type="button" role="menuitem" @click="doExport('pdf')">{{ $t('results.pdfReport') }}</button>
+          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('report')">{{ $t('results.htmlReport') }}</button>
+          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('pdf')">{{ $t('results.pdfReport') }}</button>
           <button type="button" role="menuitem" @click="doExport('json')">{{ $t('results.fullJson') }}</button>
-          <hr />
-          <button type="button" role="menuitem" @click="doExport('csv', 'best_model')">{{ $t('results.csvBestModel') }}</button>
-          <button type="button" role="menuitem" @click="doExport('csv', 'population')">{{ $t('results.csvPopulation') }}</button>
-          <button type="button" role="menuitem" @click="doExport('csv', 'generation_tracking')">{{ $t('results.csvGenerations') }}</button>
+          <hr v-if="!isMulticlassJob" />
+          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('csv', 'best_model')">{{ $t('results.csvBestModel') }}</button>
+          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('csv', 'population')">{{ $t('results.csvPopulation') }}</button>
+          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('csv', 'generation_tracking')">{{ $t('results.csvGenerations') }}</button>
           <button type="button" role="menuitem" v-if="juryData" @click="doExport('csv', 'jury_predictions')">{{ $t('results.csvJuryPredictions') }}</button>
-          <hr />
-          <button type="button" role="menuitem" @click="doExport('notebook', 'python')">{{ $t('results.pythonNotebook') }}</button>
-          <button type="button" role="menuitem" @click="doExport('notebook', 'r')">{{ $t('results.rNotebook') }}</button>
+          <hr v-if="!isMulticlassJob" />
+          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('notebook', 'python')">{{ $t('results.pythonNotebook') }}</button>
+          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('notebook', 'r')">{{ $t('results.rNotebook') }}</button>
         </div>
       </div>
     </div>
@@ -294,6 +295,8 @@
     <!-- ============================================================ -->
     <!-- CONSOLE LOG SUB-TAB                                          -->
     <!-- ============================================================ -->
+    <MulticlassResults v-if="detail && subTab === 'multiclass' && fullResults" :results="fullResults" :label-of="featureLabel" />
+
     <ConsoleLogTab v-if="detail && subTab === 'console'" />
 
     <!-- Empty states -->
@@ -343,6 +346,7 @@ const ExplorationTab = defineAsyncComponent(() => import('../components/results/
 const PheromoneTab = defineAsyncComponent(() => import('../components/results/tabs/PheromoneTab.vue'))
 const BasketTab = defineAsyncComponent(() => import('../components/results/tabs/BasketTab.vue'))
 const ConsoleLogTab = defineAsyncComponent(() => import('../components/results/tabs/ConsoleLogTab.vue'))
+const MulticlassResults = defineAsyncComponent(() => import('../components/results/MulticlassResults.vue'))
 
 const state = createResultsState()
 // Sub-tab components render with this view's style scope (see useResults()).
@@ -361,36 +365,39 @@ const {
   duplicateGroups,
   duplicateJob,
   duplicatesLoading,
+  exporting,
   exportMenuOpen,
   exportWrapEl,
-  exporting,
   failedJobLog,
+  featureLabel,
   filteredJobs,
   findDuplicates,
   fitMetricLabel,
   formatDate,
   formatDuration,
   formatSize,
+  fullResults,
   hasExplorationData,
   hasLiveJobs,
   isLive,
+  isMulticlassJob,
   isRegressionJob,
   jobAriaSort,
   jobPage,
   jobPageSize,
-  jobSearch,
-  jobSortAsc,
-  jobSortKey,
   jobs,
+  jobSearch,
   jobsError,
   jobsLoaded,
   jobsLoading,
+  jobSortAsc,
+  jobSortKey,
   juryData,
   loadConsoleLog,
   loadFailedJobLog,
+  loading,
   loadJobList,
   loadJobResults,
-  loading,
   mspAnnotations,
   onModuleFilterApplied,
   openLog,
@@ -403,9 +410,9 @@ const {
   resultsPartial,
   rootEl,
   route,
-  selectJob,
   selectedJobId,
   selectedJobInfo,
+  selectJob,
   showLiveConsole,
   statusGlyph,
   statusLabel,

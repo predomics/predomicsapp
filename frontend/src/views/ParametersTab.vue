@@ -155,7 +155,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { useProjectStore } from '../stores/project'
 import { useConfigStore } from '../stores/config'
@@ -264,7 +264,7 @@ const batchJobCount = computed(() => {
 })
 
 // Split categories into left/right columns
-const leftCatIds = ['general', 'cv']
+const leftCatIds = ['general', 'multiclass', 'cv']
 const rightCatIds = ['ga', 'beam', 'mcmc', 'aco', 'sa', 'lasso', 'ils', 'rf', 'svm', 'logistic', 'xgboost', 'lightgbm', 'extra_trees', 'adaboost', 'knn', 'clinical', 'importance', 'voting', 'gpu']
 const leftCategories = computed(() => CATEGORIES.filter(c => leftCatIds.includes(c.id)))
 const rightCategories = computed(() => CATEGORIES.filter(c => rightCatIds.includes(c.id)))
@@ -286,6 +286,17 @@ const isRegression = computed(() => REGRESSION_FITS.has(cfg.general.fit))
 // Sklearn algorithms (no gpredomics-specific options)
 const isSklearn = computed(() => SKLEARN_ALGOS.has(cfg.general.algo))
 
+// Three or more classes: one small model per two-class sub-problem
+const isMulticlass = computed(() => cfg.general.task === 'multiclass')
+// What a multiclass run cannot be combined with is switched off rather than refused at launch.
+watch(() => [cfg.general.task, cfg.general.algo, cfg.general.fit], () => {
+  if (isMulticlass.value && (isSklearn.value || isRegression.value)) cfg.general.task = 'binary'
+  if (isMulticlass.value) {
+    cfg.general.cv = false
+    cfg.clinical.enabled = false
+  }
+})
+
 // General params hidden for sklearn algos (they don't apply)
 const GPREDOMICS_GENERAL_KEYS = new Set(['language', 'data_type', 'epsilon', 'k_penalty', 'fr_penalty', 'bias_penalty',
   'threshold_ci_n_bootstrap', 'threshold_ci_penalty', 'threshold_ci_alpha', 'threshold_ci_frac_bootstrap',
@@ -296,10 +307,16 @@ function isCategoryVisible(cat) {
   if (cat.gpredomicsOnly && isSklearn.value) return false
   // Hide voting category in regression mode (voting is not applicable)
   if (cat.id === 'voting' && isRegression.value) return false
+  // Not part of a multiclass run: the sub-models are combined by the aggregation rule
+  if (isMulticlass.value && ['voting', 'importance', 'clinical'].includes(cat.id)) return false
   if (cat.algoFilter) return cfg.general.algo === cat.algoFilter
   if (cat.enabledBy) {
     const [section, key] = cat.enabledBy.split('.')
     return cfg[section]?.[key] === true
+  }
+  if (cat.enabledWhen) {
+    const [section, key] = cat.enabledWhen.key.split('.')
+    return cfg[section]?.[key] === cat.enabledWhen.value
   }
   return true
 }
@@ -309,6 +326,9 @@ function isParamVisible(paramDef) {
   if (isSklearn.value && paramDef.category === 'general' && GPREDOMICS_GENERAL_KEYS.has(paramDef.key)) return false
   // Hide threshold CI params in regression mode (no classification threshold)
   if (isRegression.value && paramDef.key.startsWith('threshold_ci')) return false
+  // Multiclass is a gpredomics method on class labels, validated on a test set or a holdout.
+  if (paramDef.category === 'general' && paramDef.key === 'task' && (isSklearn.value || isRegression.value)) return false
+  if (isMulticlass.value && paramDef.category === 'general' && paramDef.key === 'cv') return false
   return true
 }
 
@@ -332,8 +352,9 @@ const autoJobName = computed(() => {
     if (cfg.ga.max_epochs !== def('ga', 'max_epochs')) parts.push(`${cfg.ga.max_epochs}ep`)
   }
   if (cfg.general.seed !== def('general', 'seed')) parts.push(`s${cfg.general.seed}`)
+  if (isMulticlass.value) parts.push(cfg.multiclass.strategy === 'ova' ? 'OvA' : 'OvO')
   if (cfg.general.cv) parts.push('CV')
-  if (cfg.voting.vote) parts.push('vote')
+  if (cfg.voting.vote && !isMulticlass.value) parts.push('vote')
   return parts.join(' ')
 })
 
