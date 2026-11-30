@@ -142,6 +142,9 @@ async def export_csv(
             writer.writerow(["Classes", "; ".join(classes)])
             writer.writerow(["Strategy", mc.get("strategy", "")])
             writer.writerow(["Aggregation", mc.get("aggregation", "")])
+            writer.writerow(["Sharing", mc.get("sharing", "unconstrained")])
+            if mc.get("core_features"):
+                writer.writerow(["Variables used by every model", "; ".join(mc["core_features"])])
             writer.writerow(["Features", mc.get("k", "")])
             writer.writerow(["Test samples", mc.get("test_source") or "none"])
             writer.writerow([])
@@ -156,6 +159,18 @@ async def export_csv(
                 for c, row in enumerate(m.get("confusion", [])):
                     writer.writerow([classes[c]] + row + [m["recall"][c]])
                 writer.writerow(["Precision"] + m.get("precision", []))
+            cv = mc.get("cv")
+            if cv:
+                writer.writerow([])
+                writer.writerow([f"Cross-validation ({len(cv['folds'])} folds): metrics on the samples left out of each fold"])
+                writer.writerow(["Fold", "n", "accuracy", "balanced_accuracy", "macro_f1", "training accuracy", "features"])
+                for i, fold in enumerate(cv["folds"], 1):
+                    v = fold["valid"]
+                    writer.writerow([i, v.get("n", ""), v.get("accuracy", ""), v.get("balanced_accuracy", ""),
+                                     v.get("macro_f1", ""), fold["train"].get("accuracy", ""), fold.get("k", "")])
+                for stat in ("mean", "sd"):
+                    writer.writerow([stat, ""] + [cv[key][stat] for key in
+                                                  ("accuracy", "balanced_accuracy", "macro_f1", "train_accuracy")])
             filename = f"multiclass_summary_{job_id[:8]}.csv"
 
         elif section == "multiclass_models":

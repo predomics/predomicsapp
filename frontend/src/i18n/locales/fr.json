@@ -700,7 +700,22 @@
     "csvMcSummary": "CSV : métriques et matrices de confusion",
     "csvMcModels": "CSV : modèles à deux classes",
     "csvMcPredictions": "CSV : prédictions par échantillon",
-    "mcValidationDesc": "Classer les échantillons d'une autre cohorte avec ce modèle. Avec leurs étiquettes de classe, l'exactitude et la matrice de confusion sont calculées."
+    "mcValidationDesc": "Classer les échantillons d'une autre cohorte avec ce modèle. Avec leurs étiquettes de classe, l'exactitude et la matrice de confusion sont calculées.",
+    "mcSharing": {
+      "semi_constrained": "Un noyau de {n} variables est utilisé par tous les modèles.",
+      "fully_constrained": "Tous les modèles utilisent les mêmes {n} variables."
+    },
+    "mcCv": "Validation croisée ({n} plis)",
+    "mcCvDesc": "Toute la procédure a été répétée sur chaque partie d'apprentissage et évaluée sur les échantillons laissés de côté. Moyenne ± écart-type sur les plis ; le modèle affiché sur cette page est appris sur tous les échantillons d'apprentissage.",
+    "mcFold": "Pli",
+    "mcLeftOut": "Échantillons laissés de côté",
+    "mcTrainAccuracy": "Exactitude d'apprentissage",
+    "mcRecurringDesc": "Variables retrouvées dans au moins deux des {n} plis, avec le nombre de plis ; en gras, celles du modèle final.",
+    "mcCore": "Variables partagées ({n})",
+    "mcCoreDesc": {
+      "semi_constrained": "Trouvées par les recherches indépendantes d'au moins deux modèles, puis utilisées par tous les modèles avec le signe de leur association dans chaque problème à deux classes.",
+      "fully_constrained": "Trouvées par la recherche indépendante d'au moins un modèle, puis utilisées par tous les modèles avec le signe de leur association dans chaque problème à deux classes."
+    }
   },
   "meta": {
     "title": "Méta-Analyse Multi-Cohortes",
@@ -1656,6 +1671,15 @@
           "vote_tie_break": "Vote, égalités départagées par la confiance",
           "vote": "Vote",
           "maximization": "Plus grande confiance cumulée"
+        }
+      },
+      "sharing": {
+        "label": "Partage des variables",
+        "desc": "À quel point les modèles à deux classes doivent utiliser les mêmes variables. Sans contrainte : chaque modèle garde les variables que sa propre recherche a sélectionnées. Semi-contraint : les variables sélectionnées par au moins deux modèles forment un noyau que tous les modèles utilisent, complété par quelques variables propres. Entièrement contraint : chaque modèle utilise toutes les variables sélectionnées par l'un d'eux. Le partage donne un seul panel de variables lisible ; il coûte en général un peu d'exactitude.",
+        "opt": {
+          "unconstrained": "Sans contrainte",
+          "semi_constrained": "Semi-contraint (noyau commun)",
+          "fully_constrained": "Entièrement contraint (un seul panel)"
         }
       }
     },

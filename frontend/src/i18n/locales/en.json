@@ -700,7 +700,22 @@
     "csvMcSummary": "CSV: Metrics and confusion matrices",
     "csvMcModels": "CSV: Two-class models",
     "csvMcPredictions": "CSV: Predictions per sample",
-    "mcValidationDesc": "Classify the samples of another cohort with this model. With their class labels, accuracy and the confusion matrix are computed."
+    "mcValidationDesc": "Classify the samples of another cohort with this model. With their class labels, accuracy and the confusion matrix are computed.",
+    "mcSharing": {
+      "semi_constrained": "A core of {n} variables is used by every model.",
+      "fully_constrained": "Every model uses the same {n} variables."
+    },
+    "mcCv": "Cross-validation ({n} folds)",
+    "mcCvDesc": "The whole procedure was repeated on each training part and scored on the samples left out. Mean ± standard deviation over the folds; the model shown on this page is learned on all the training samples.",
+    "mcFold": "Fold",
+    "mcLeftOut": "Samples left out",
+    "mcTrainAccuracy": "Training accuracy",
+    "mcRecurringDesc": "Variables found again in at least two of the {n} folds, with the number of folds; in bold, those of the final model.",
+    "mcCore": "Shared variables ({n})",
+    "mcCoreDesc": {
+      "semi_constrained": "Found by the independent searches of at least two models, then used by every model with the sign of their association in each two-class problem.",
+      "fully_constrained": "Found by the independent search of at least one model, then used by every model with the sign of their association in each two-class problem."
+    }
   },
   "meta": {
     "title": "Multi-Cohort Meta-Analysis",
@@ -1656,6 +1671,15 @@
           "vote_tie_break": "Vote, ties by confidence",
           "vote": "Vote",
           "maximization": "Largest summed confidence"
+        }
+      },
+      "sharing": {
+        "label": "Variable sharing",
+        "desc": "How far the two-class models must use the same variables. Unconstrained: each model keeps the variables its own search selected. Semi-constrained: the variables selected by at least two models form a core that every model uses, completed by a few of its own. Fully constrained: every model uses all the variables selected by any of them. Sharing gives one readable panel of variables; it usually costs some accuracy.",
+        "opt": {
+          "unconstrained": "Unconstrained",
+          "semi_constrained": "Semi-constrained (shared core)",
+          "fully_constrained": "Fully constrained (one panel)"
         }
       }
     },

@@ -62,13 +62,13 @@ describe('multiclass parameters', () => {
   it('a new form is a two-class run, with one-vs-one ready', () => {
     const form = buildDefaults()
     expect(form.general.task).toBe('binary')
-    expect(form.multiclass).toEqual({ strategy: 'ovo', aggregation: 'vote_tie_break' })
+    expect(form.multiclass).toEqual({ strategy: 'ovo', aggregation: 'vote_tie_break', sharing: 'unconstrained' })
   })
 
   it('the multiclass section opens only for a multiclass run', () => {
     const cat = CATEGORIES.find(c => c.id === 'multiclass')
     expect(cat.enabledWhen).toEqual({ key: 'general.task', value: 'multiclass' })
-    expect(PARAM_DEFS.filter(p => p.category === 'multiclass').map(p => p.key)).toEqual(['strategy', 'aggregation'])
+    expect(PARAM_DEFS.filter(p => p.category === 'multiclass').map(p => p.key)).toEqual(['strategy', 'aggregation', 'sharing'])
   })
 
   it('the choices a first run needs are not hidden under Advanced', () => {
@@ -208,5 +208,50 @@ describe('classifying new samples with a multiclass model', () => {
     // nothing of the two-class layout (score column, 2×2 matrix) is drawn
     expect(wrapper.text()).not.toContain(en.modals.colScore)
     spy.mockRestore()
+  })
+})
+
+describe('cross-validation and shared variables in the results', () => {
+  function withCv() {
+    const res = results()
+    const fold = (acc, features) => ({
+      train: { n: 45, accuracy: 0.9 }, valid: { n: 15, accuracy: acc, balanced_accuracy: acc, macro_f1: acc },
+      k: features.length, features,
+    })
+    res.multiclass.cv = {
+      folds: [fold(0.6, ['f0', 'f1']), fold(0.8, ['f0', 'f9']), fold(0.7, ['f0', 'f1', 'f8'])],
+      accuracy: { mean: 0.7, sd: 0.0816 }, balanced_accuracy: { mean: 0.7, sd: 0.0816 },
+      macro_f1: { mean: 0.7, sd: 0.0816 }, train_accuracy: { mean: 0.9, sd: 0 },
+    }
+    res.multiclass.features = ['f0', 'f2']
+    return res
+  }
+
+  it('shows mean ± sd, one row per fold and the variables found again', async () => {
+    const wrapper = await mountResults(withCv())
+    const section = wrapper.findAll('.mc-section').find(s => s.find('h3').text().startsWith('Cross-validation'))
+    expect(section.find('h3').text()).toBe('Cross-validation (3 folds)')
+    expect(section.find('.mc-fact strong').text().replace(/\s+/g, ' ')).toBe('70.0% ± 8.2%')
+    expect(section.findAll('tbody tr')).toHaveLength(3)
+    const chips = section.findAll('.mc-recurring li').map(c => c.text().replace(/\s+/g, ' '))
+    expect(chips).toEqual(['3/3 f0', '2/3 f1'])          // f8 and f9 appear in one fold only
+    expect(section.findAll('.mc-in-model').map(c => c.text())).toEqual(['f0'])
+  })
+
+  it('has no cross-validation section for a job without it', async () => {
+    const wrapper = await mountResults(results())
+    expect(wrapper.text()).not.toContain('Cross-validation')
+    expect(wrapper.text()).not.toContain('Shared variables')
+  })
+
+  it('lists the shared variables of a constrained model', async () => {
+    const res = results()
+    res.multiclass.sharing = 'semi_constrained'
+    res.multiclass.core_features = ['f0', 'f3']
+    const wrapper = await mountResults(res)
+    expect(wrapper.find('.mc-intro').text()).toContain('A core of 2 variables is used by every model.')
+    const section = wrapper.findAll('.mc-section').find(s => s.find('h3').text().startsWith('Shared variables'))
+    expect(section.find('h3').text()).toBe('Shared variables (2)')
+    expect(section.findAll('li').map(l => l.text())).toEqual(['f0', 'f3'])
   })
 })

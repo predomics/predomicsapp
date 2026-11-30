@@ -590,8 +590,9 @@ def write_param_yaml(
     }
 
     if multiclass:
-        mc_cfg = _merge("multiclass", {"strategy": "ovo", "aggregation": "vote_tie_break"})
-        param["multiclass"] = {"strategy": mc_cfg["strategy"], "aggregation": mc_cfg["aggregation"]}
+        mc_cfg = _merge("multiclass", {"strategy": "ovo", "aggregation": "vote_tie_break",
+                                       "sharing": "unconstrained"})
+        param["multiclass"] = {key: mc_cfg[key] for key in ("strategy", "aggregation", "sharing")}
         param["data"]["classes"] = multiclass_classes(config, y_path)
         # The sub-models are combined by the aggregation rule; a jury or an importance
         # computed inside each sub-problem would be paid for and never shown.

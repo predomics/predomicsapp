@@ -291,10 +291,7 @@ const isMulticlass = computed(() => cfg.general.task === 'multiclass')
 // What a multiclass run cannot be combined with is switched off rather than refused at launch.
 watch(() => [cfg.general.task, cfg.general.algo, cfg.general.fit], () => {
   if (isMulticlass.value && (isSklearn.value || isRegression.value)) cfg.general.task = 'binary'
-  if (isMulticlass.value) {
-    cfg.general.cv = false
-    cfg.clinical.enabled = false
-  }
+  if (isMulticlass.value) cfg.clinical.enabled = false
 })
 
 // General params hidden for sklearn algos (they don't apply)
@@ -326,9 +323,8 @@ function isParamVisible(paramDef) {
   if (isSklearn.value && paramDef.category === 'general' && GPREDOMICS_GENERAL_KEYS.has(paramDef.key)) return false
   // Hide threshold CI params in regression mode (no classification threshold)
   if (isRegression.value && paramDef.key.startsWith('threshold_ci')) return false
-  // Multiclass is a gpredomics method on class labels, validated on a test set or a holdout.
+  // Multiclass is a gpredomics method on class labels.
   if (paramDef.category === 'general' && paramDef.key === 'task' && (isSklearn.value || isRegression.value)) return false
-  if (isMulticlass.value && paramDef.category === 'general' && paramDef.key === 'cv') return false
   return true
 }
 
@@ -352,7 +348,11 @@ const autoJobName = computed(() => {
     if (cfg.ga.max_epochs !== def('ga', 'max_epochs')) parts.push(`${cfg.ga.max_epochs}ep`)
   }
   if (cfg.general.seed !== def('general', 'seed')) parts.push(`s${cfg.general.seed}`)
-  if (isMulticlass.value) parts.push(cfg.multiclass.strategy === 'ova' ? 'OvA' : 'OvO')
+  if (isMulticlass.value) {
+    parts.push(cfg.multiclass.strategy === 'ova' ? 'OvA' : 'OvO')
+    if (cfg.multiclass.sharing === 'semi_constrained') parts.push('semi')
+    if (cfg.multiclass.sharing === 'fully_constrained') parts.push('full')
+  }
   if (cfg.general.cv) parts.push('CV')
   if (cfg.voting.vote && !isMulticlass.value) parts.push('vote')
   return parts.join(' ')

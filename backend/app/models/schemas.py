@@ -261,6 +261,8 @@ class MulticlassParams(BaseModel):
     # ovo: one sub-model per pair of classes; ova: one per class against all the others
     strategy: Literal["ovo", "ova"] = "ovo"
     aggregation: Literal["vote", "vote_tie_break", "maximization"] = "vote_tie_break"
+    # How far the sub-models must use the same variables
+    sharing: Literal["unconstrained", "semi_constrained", "fully_constrained"] = "unconstrained"
 
 
 class GpuParams(BaseModel):
@@ -325,11 +327,6 @@ class RunConfig(BaseModel):
         fit = self.general.fit.value if hasattr(self.general.fit, "value") else str(self.general.fit)
         if fit in REGRESSION_FIT_FUNCTIONS:
             raise ValueError(f"Fit function '{fit}' is for a continuous target, not for a multiclass run.")
-        if self.general.cv:
-            raise ValueError(
-                "Cross-validation (general.cv) is not available for multiclass runs yet: "
-                "use a test set or data.holdout_ratio."
-            )
         if self.clinical.enabled:
             raise ValueError("Clinical integration is not available for multiclass runs.")
         return self

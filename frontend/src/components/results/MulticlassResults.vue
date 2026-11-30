@@ -4,6 +4,7 @@
       {{ $t('results.mcIntro', { classes: classes.length, models: submodels.length }) }}
       {{ $t(`results.mcStrategy.${mc.strategy}`) }}
       {{ $t(`results.mcAggregation.${mc.aggregation}`) }}
+      <template v-if="shared">{{ $t(`results.mcSharing.${mc.sharing}`, { n: mc.core_features.length }) }}</template>
     </p>
 
     <!-- Headline numbers, on the samples the model did not learn from when there are some -->
@@ -48,6 +49,61 @@
           </tbody>
         </table>
       </div>
+    </section>
+
+    <!-- Cross-validation of the whole procedure -->
+    <section class="mc-section" v-if="mc.cv">
+      <h3>{{ $t('results.mcCv', { n: mc.cv.folds.length }) }}</h3>
+      <p class="mc-desc">{{ $t('results.mcCvDesc') }}</p>
+      <div class="mc-facts">
+        <div class="mc-fact" v-for="stat in cvStats" :key="stat.key">
+          <strong>{{ stat.format(mc.cv[stat.key].mean) }} <small>± {{ stat.format(mc.cv[stat.key].sd) }}</small></strong>
+          <span>{{ stat.label }}</span>
+        </div>
+      </div>
+      <div class="mc-table-wrap">
+        <table class="mc-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ $t('results.mcFold') }}</th>
+              <th scope="col" class="num">{{ $t('results.mcLeftOut') }}</th>
+              <th scope="col" class="num">{{ $t('results.mcAccuracy') }}</th>
+              <th scope="col" class="num">{{ $t('results.mcBalancedAccuracy') }}</th>
+              <th scope="col" class="num">{{ $t('results.mcMacroF1') }}</th>
+              <th scope="col" class="num">{{ $t('results.mcTrainAccuracy') }}</th>
+              <th scope="col" class="num">{{ $t('results.featuresK') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(fold, i) in mc.cv.folds" :key="i">
+              <th scope="row">{{ i + 1 }}</th>
+              <td class="num">{{ fold.valid.n }}</td>
+              <td class="num">{{ pct(fold.valid.accuracy) }}</td>
+              <td class="num">{{ pct(fold.valid.balanced_accuracy) }}</td>
+              <td class="num">{{ num(fold.valid.macro_f1) }}</td>
+              <td class="num">{{ pct(fold.train.accuracy) }}</td>
+              <td class="num">{{ fold.k }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <template v-if="recurring.length">
+        <p class="mc-desc">{{ $t('results.mcRecurringDesc', { n: mc.cv.folds.length }) }}</p>
+        <ul class="mc-recurring">
+          <li v-for="f in recurring" :key="f.name" :title="f.name">
+            <span class="mc-recurring-count">{{ f.folds }}/{{ mc.cv.folds.length }}</span> <span :class="{ 'mc-in-model': f.inModel }">{{ shortFeatureName(labelOf(f.name)) }}</span>
+          </li>
+        </ul>
+      </template>
+    </section>
+
+    <!-- Variables every two-class model was made to use -->
+    <section class="mc-section" v-if="shared">
+      <h3>{{ $t('results.mcCore', { n: mc.core_features.length }) }}</h3>
+      <p class="mc-desc">{{ $t(`results.mcCoreDesc.${mc.sharing}`) }}</p>
+      <ul class="mc-recurring">
+        <li v-for="name in mc.core_features" :key="name" :title="name">{{ shortFeatureName(labelOf(name)) }}</li>
+      </ul>
     </section>
 
     <!-- Confusion matrix -->
@@ -236,6 +292,30 @@ const scoredNote = computed(() => {
   return t(mc.value.test_source === 'holdout' ? 'results.mcScoredOnHoldout' : 'results.mcScoredOnTest', { n: mc.value.test.n })
 })
 
+const shared = computed(() => !!mc.value && mc.value.sharing && mc.value.sharing !== 'unconstrained'
+  && (mc.value.core_features || []).length > 0)
+
+const cvStats = computed(() => [
+  { key: 'accuracy', label: t('results.mcAccuracy'), format: pct },
+  { key: 'balanced_accuracy', label: t('results.mcBalancedAccuracy'), format: pct },
+  { key: 'macro_f1', label: t('results.mcMacroF1'), format: num },
+  { key: 'train_accuracy', label: t('results.mcTrainAccuracy'), format: pct },
+])
+
+/** Variables found again from fold to fold: in how many folds, and whether the final model has them. */
+const MAX_RECURRING = 20
+const recurring = computed(() => {
+  const folds = mc.value?.cv?.folds || []
+  const counts = new Map()
+  for (const fold of folds) for (const name of fold.features || []) counts.set(name, (counts.get(name) || 0) + 1)
+  const inModel = new Set(mc.value?.features || [])
+  return [...counts.entries()]
+    .filter(([, n]) => n >= 2)
+    .map(([name, n]) => ({ name, folds: n, inModel: inModel.has(name) }))
+    .sort((a, b) => b.folds - a.folds || a.name.localeCompare(b.name))
+    .slice(0, MAX_RECURRING)
+})
+
 const metricRows = computed(() => [
   { key: 'accuracy', label: t('results.mcAccuracy'), format: pct },
   { key: 'balanced_accuracy', label: t('results.mcBalancedAccuracy'), format: pct },
@@ -313,6 +393,33 @@ function ruleOf(sub) {
   line-height: 1.2;
   color: var(--text-primary, #222);
   font-variant-numeric: tabular-nums;
+}
+.mc-fact strong small {
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--text-secondary, #666);
+}
+.mc-recurring {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  font-size: 0.8rem;
+}
+.mc-recurring li {
+  border: 1px solid var(--border, #ddd);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  color: var(--text-primary, #222);
+}
+.mc-recurring-count {
+  color: var(--text-secondary, #666);
+  font-variant-numeric: tabular-nums;
+}
+.mc-in-model {
+  font-weight: 700;
 }
 .mc-section {
   margin-top: 1.5rem;

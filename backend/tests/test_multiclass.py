@@ -68,6 +68,10 @@ class TestRunConfig:
             "multiclass": {"strategy": "ova", "aggregation": "maximization"},
         })
         assert cfg.general.task == "multiclass" and cfg.multiclass.strategy == "ova"
+        assert cfg.multiclass.sharing == "unconstrained"
+        # cross-validation wraps the whole multiclass procedure
+        RunConfig.model_validate({"general": {"task": "multiclass", "cv": True},
+                                  "multiclass": {"sharing": "semi_constrained"}})
 
     @pytest.mark.parametrize("section,value", [
         ({"general": {"task": "ordinal"}}, "task"),
@@ -79,7 +83,6 @@ class TestRunConfig:
             RunConfig.model_validate(section)
 
     @pytest.mark.parametrize("extra,message", [
-        ({"general": {"task": "multiclass", "cv": True}}, "Cross-validation"),
         ({"general": {"task": "multiclass", "algo": "rf"}}, "gpredomics algorithm"),
         ({"general": {"task": "multiclass", "fit": "spearman"}}, "continuous target"),
         ({"general": {"task": "multiclass"}, "clinical": {"enabled": True}}, "Clinical"),
@@ -115,7 +118,8 @@ class TestParamYaml:
         param = self._yaml({"general": {"task": "multiclass"}, "multiclass": {"strategy": "ova"}},
                            y_path, tmp_path)
         assert param["general"]["task"] == "multiclass"
-        assert param["multiclass"] == {"strategy": "ova", "aggregation": "vote_tie_break"}
+        assert param["multiclass"] == {"strategy": "ova", "aggregation": "vote_tie_break",
+                                       "sharing": "unconstrained"}
         assert param["data"]["classes"] == CLASSES          # sorted labels of the file
 
     def test_numeric_labels_keep_the_text_of_the_file(self, tmp_path):
@@ -172,15 +176,15 @@ class TestRunEndpoint:
         assert "at least three classes" in resp.text
 
     @pytest.mark.asyncio
-    async def test_multiclass_with_cv_is_refused(self, auth_client):  # noqa: F811
+    async def test_unknown_sharing_regime_is_refused(self, auth_client):  # noqa: F811
         from tests.test_api import _create_project_with_datasets
 
         pid, x_id, y_id = await _create_project_with_datasets(auth_client)
         resp = await auth_client.post(f"/api/analysis/{pid}/run",
-                                      json={"general": {"task": "multiclass", "cv": True}},
+                                      json={"general": {"task": "multiclass"}, "multiclass": {"sharing": "partly"}},
                                       params={"x_file_id": x_id, "y_file_id": y_id})
         assert resp.status_code == 422
-        assert "Cross-validation" in resp.text
+        assert "sharing" in resp.text
 
 
 # ---------------------------------------------------------------------------
@@ -543,3 +547,36 @@ class TestEndpointsOnAMulticlassJob:
         # sections of a two-class job do not exist here, and the other way round
         resp = await auth_client.get(f"/api/export/{pid}/jobs/{job_id}/csv", params={"section": "best_model"})
         assert resp.status_code == 404
+
+
+def test_real_job_with_cross_validation_and_sharing(tmp_path):
+    gpredomicspy = pytest.importorskip("gpredomicspy")
+    if not hasattr(gpredomicspy, "fit_multiclass"):
+        pytest.skip("installed engine has no multiclass support")
+    import pandas as pd
+    from app.services.prediction import predict_multiclass
+
+    results, x_test, y_test = _run_real(
+        tmp_path, {"language": "bin,ter", "data_type": "raw", "cv": True},
+        {"strategy": "ovo", "sharing": "fully_constrained"},
+    )
+    mc = results["multiclass"]
+    assert mc["sharing"] == "fully_constrained"
+    # every two-class model uses the same variables, the ones listed as shared
+    assert mc["core_features"] and mc["core_features"] == mc["features"]
+    for sub in mc["submodels"]:
+        assert sorted(sub["named_features"]) == sorted(mc["core_features"])
+
+    cv = mc["cv"]
+    assert results["fold_count"] == len(cv["folds"]) == 5
+    assert sum(f["valid"]["n"] for f in cv["folds"]) == 90
+    assert all(f["k"] == len(f["features"]) > 0 for f in cv["folds"])
+    mean = sum(f["valid"]["accuracy"] for f in cv["folds"]) / 5
+    assert cv["accuracy"]["mean"] == pytest.approx(mean)
+
+    # a model rebuilt under a sharing regime is applied by the app as by the engine
+    x = pd.read_csv(x_test, sep="\t", index_col=0)
+    out = predict_multiclass(results, x, features_in_rows=True)
+    assert dict(zip(out["sample_names"], out["predicted_classes"])) == {
+        p["name"]: p["predicted"] for p in mc["predictions"]["test"]
+    }

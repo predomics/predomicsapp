@@ -76,7 +76,7 @@ describe('translations', () => {
     // Keys reached through a computed name (status, tab id, parameter, preset…).
     const dynamic = ['paramErrors.', 'params.', 'paramCategories.', 'parameters.presets.', 'parameters.sweep.',
       'nav.themeMode.', 'home.uc.', 'home.ucStat.', 'admin.defaultField.', 'errors.', 'notify.', 'time.', 'checklist.steps.', 'simple.presets.', 'simple.grade.',
-      'results.mcStrategy.', 'results.mcAggregation.']
+      'results.mcStrategy.', 'results.mcAggregation.', 'results.mcSharing.', 'results.mcCoreDesc.']
     const dynamicKeys = new Set(['common.pending', 'common.running', 'common.completed', 'common.failed', 'common.cancelled',
       'data.prevalence', 'data.abundance', 'data.barcode', 'data.classHeatmap', 'data.volcano', 'data.pcoa'])
     const literals = new Set()

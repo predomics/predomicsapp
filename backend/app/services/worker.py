@@ -623,11 +623,31 @@ def _run_multiclass_worker(param_path: str, param_yaml: dict, results_path: str)
         # No test files: the engine held out `holdout_ratio` of the training samples.
         test_source = "test" if (param_yaml.get("data") or {}).get("Xtest") else "holdout"
 
+    def _names(indices):
+        return [feature_names[int(f)] for f in indices if int(f) < len(feature_names)]
+
+    # Cross-validation of the whole procedure (general.cv): one model per fold,
+    # scored on the samples left out of it.
+    cv = experiment.cv() if hasattr(experiment, "cv") else None
+    cv_data = None
+    if cv is not None:
+        cv = dict(cv)
+        cv_data = {
+            "folds": [
+                {"train": dict(f["train"]), "valid": dict(f["valid"]), "k": int(f["k"]),
+                 "features": _names(f["features"])}
+                for f in (dict(f) for f in cv["folds"])
+            ],
+            **{key: dict(cv[key]) for key in ("accuracy", "balanced_accuracy", "macro_f1", "train_accuracy")},
+        }
+        print(f"[worker] Cross-validation: {len(cv_data['folds'])} folds, "
+              f"accuracy {cv_data['accuracy']['mean']:.3f} ± {cv_data['accuracy']['sd']:.3f}", flush=True)
+
     used = sorted(int(f) for f in experiment.features())
     results = _finite({
         "task": "multiclass",
         "engine": "gpredomics",
-        "fold_count": 1,
+        "fold_count": len(cv_data["folds"]) if cv_data else 1,
         "generation_count": 0,
         "execution_time": experiment.execution_time(),
         "feature_names": feature_names,
@@ -641,8 +661,11 @@ def _run_multiclass_worker(param_path: str, param_yaml: dict, results_path: str)
             "class_priors": list(experiment.class_priors()),
             "strategy": experiment.strategy(),
             "aggregation": experiment.aggregation(),
+            "sharing": experiment.sharing() if hasattr(experiment, "sharing") else "unconstrained",
+            "core_features": _names(experiment.core_features()) if hasattr(experiment, "core_features") else [],
             "k": len(used),
-            "features": [feature_names[f] for f in used if f < len(feature_names)],
+            "features": _names(used),
+            "cv": cv_data,
             "train": train,
             "test": test,
             "test_source": test_source,

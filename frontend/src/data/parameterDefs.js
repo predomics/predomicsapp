@@ -469,7 +469,7 @@ export const PARAM_DEFS = [
     options: [{ value: 'uniform', label: 'Uniform' }, { value: 'distance', label: 'Distance-weighted' }],
   },
 
-  // ===================== MULTICLASS (2) =====================
+  // ===================== MULTICLASS (3) =====================
   {
     key: 'strategy', label: 'Decomposition', category: 'multiclass', level: 'basic', inputType: 'select', defaultValue: 'ovo',
     description: 'How the classes are split into two-class problems. One-vs-one learns a model for each pair of classes, on the samples of that pair only: K(K-1)/2 models. One-vs-all learns a model for each class against all the others pooled: K models.',
@@ -482,6 +482,13 @@ export const PARAM_DEFS = [
     description: 'How the answers of the two-class models are combined into one class. Vote: each model votes for a class and ties go to the most frequent class. Vote with tie-break: ties go to the class voted for with the largest confidence. Maximization: the class with the largest summed confidence wins, without counting votes.',
     options: [
       { value: 'vote_tie_break', label: 'Vote, ties by confidence' }, { value: 'vote', label: 'Vote' }, { value: 'maximization', label: 'Largest summed confidence' },
+    ],
+  },
+  {
+    key: 'sharing', label: 'Variable sharing', category: 'multiclass', level: 'advanced', inputType: 'select', defaultValue: 'unconstrained',
+    description: 'How far the two-class models must use the same variables. Unconstrained: each model keeps the variables its own search selected. Semi-constrained: the variables selected by at least two models form a core that every model uses, completed by a few of its own. Fully constrained: every model uses all the variables selected by any of them. Sharing gives one readable panel of variables; it usually costs some accuracy.',
+    options: [
+      { value: 'unconstrained', label: 'Unconstrained' }, { value: 'semi_constrained', label: 'Semi-constrained (shared core)' }, { value: 'fully_constrained', label: 'Fully constrained (one panel)' },
     ],
   },
   // ===================== CV (7) =====================
