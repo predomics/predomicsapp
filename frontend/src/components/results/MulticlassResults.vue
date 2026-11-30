@@ -196,6 +196,33 @@
                     :label-of="labelOf"
                     :class-name-for="c => (c === 1 ? sub.positive_label : (sub.negative_label ?? $t('results.mcTheRest')))"
                   />
+                  <template v-if="(sub.alternatives || []).length > 1">
+                    <h4 class="mc-alt-title">{{ $t('results.mcAlternatives', { shown: sub.alternatives.length, total: sub.population_size ?? sub.alternatives.length }) }}</h4>
+                    <p class="mc-desc">{{ $t(shared ? 'results.mcAlternativesDescShared' : 'results.mcAlternativesDesc') }}</p>
+                    <div class="mc-table-wrap">
+                      <table class="mc-table mc-alt">
+                        <thead>
+                          <tr>
+                            <th scope="col" class="num">#</th>
+                            <th scope="col">{{ $t('results.mcModel') }}</th>
+                            <th scope="col" class="num">k</th>
+                            <th scope="col" class="num">{{ $t('results.mcTrainAuc') }}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="alt in sub.alternatives" :key="alt.rank">
+                            <td class="num">{{ alt.rank + 1 }}</td>
+                            <td>
+                              <code class="mc-formula">{{ formulaOf(alt) }}</code>
+                              <span class="mc-kind">{{ alt.metrics.language }} · {{ alt.metrics.data_type }}</span>
+                            </td>
+                            <td class="num">{{ alt.metrics.k }}</td>
+                            <td class="num">{{ num(alt.metrics.auc) }}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </template>
                 </td>
               </tr>
             </template>
@@ -513,8 +540,12 @@ function ruleOf(sub) {
   font-size: 0.75rem;
   color: var(--text-secondary, #666);
 }
-.mc-detail-row td {
+.mc-detail-row > td {
   background: var(--bg-surface-alt, #fafafa);
+}
+.mc-alt-title {
+  margin: 1rem 0 0.25rem;
+  font-size: 0.88rem;
 }
 .btn-sm {
   padding: 0.3rem 0.7rem;

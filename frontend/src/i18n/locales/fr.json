@@ -715,7 +715,10 @@
     "mcCoreDesc": {
       "semi_constrained": "Trouvées par les recherches indépendantes d'au moins deux modèles, puis utilisées par tous les modèles avec le signe de leur association dans chaque problème à deux classes.",
       "fully_constrained": "Trouvées par la recherche indépendante d'au moins un modèle, puis utilisées par tous les modèles avec le signe de leur association dans chaque problème à deux classes."
-    }
+    },
+    "mcAlternatives": "Modèles trouvés pour ce problème à deux classes ({shown} sur {total})",
+    "mcAlternativesDesc": "La recherche garde une famille de modèles de qualité proche ; le premier est le modèle utilisé. Les variables qui reviennent d'un modèle à l'autre sont les plus robustes.",
+    "mcAlternativesDescShared": "La famille de modèles trouvée par la recherche indépendante, avant d'imposer les variables partagées : le modèle utilisé ci-dessus a été reconstruit à partir d'eux."
   },
   "meta": {
     "title": "Méta-Analyse Multi-Cohortes",

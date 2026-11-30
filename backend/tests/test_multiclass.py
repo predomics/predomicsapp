@@ -254,6 +254,11 @@ def test_real_multiclass_job(tmp_path, strategy):
         assert (sub["negative_label"] is None) == (strategy == "ova")
         assert sub["named_features"] and sub["metrics"]["language"] in ("binary", "ternary")
         assert sub["train_auc"] == 1.0 and sub["test_auc"] == 1.0
+        # the other models the search found for this two-class problem, best first
+        assert 1 <= len(sub["alternatives"]) <= 20 <= max(20, sub["population_size"])
+        assert sub["alternatives"][0]["named_features"] == sub["named_features"]
+        assert all(a["metrics"]["auc"] <= sub["alternatives"][0]["metrics"]["auc"] + 1e-12
+                   for a in sub["alternatives"])
     # Training is perfect on these well separated classes. A threshold sits at the edge of
     # its class on the training samples, so a few test samples may fall on the wrong side.
     assert mc["train"]["accuracy"] == 1.0 and mc["test"]["accuracy"] >= 0.8
@@ -744,3 +749,24 @@ class TestAutomaticTask:
         assert resp.status_code == 200, resp.text
         config = (await auth_client.get(f"/api/analysis/{pid}/jobs/{resp.json()['job_id']}/config")).json()
         assert json.dumps(config).count('"task": "multiclass"') == 1
+
+
+def test_a_sub_problem_without_model_fails_with_advice_not_a_trace(tmp_path, monkeypatch, capsys):
+    import types
+
+    class _Param:
+        def load(self, path):
+            pass
+
+    def _fit(param):
+        raise BaseException("No model was produced for the sub-problem adenoma vs cancer")
+
+    fake = types.SimpleNamespace(fit_multiclass=_fit, Param=_Param, init_logger=lambda level: None)
+    monkeypatch.setitem(sys.modules, "gpredomicspy", fake)
+    with pytest.raises(SystemExit) as exit_info:
+        worker._run_multiclass_worker("param.yaml", {"general": {"task": "multiclass"}}, str(tmp_path / "r.json"))
+    assert exit_info.value.code == 1
+    out = capsys.readouterr().out
+    assert "[error] No model was produced for the sub-problem adenoma vs cancer" in out
+    assert "relax the feature selection" in out
+    assert not (tmp_path / "r.json").exists()

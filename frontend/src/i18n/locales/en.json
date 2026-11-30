@@ -715,7 +715,10 @@
     "mcCoreDesc": {
       "semi_constrained": "Found by the independent searches of at least two models, then used by every model with the sign of their association in each two-class problem.",
       "fully_constrained": "Found by the independent search of at least one model, then used by every model with the sign of their association in each two-class problem."
-    }
+    },
+    "mcAlternatives": "Models found for this two-class problem ({shown} of {total})",
+    "mcAlternativesDesc": "The search keeps a family of models of close quality; the first one is the model used. Variables that come back from one model to the next are the robust ones.",
+    "mcAlternativesDescShared": "The family of models found by the independent search, before the shared variables were imposed: the model used above was rebuilt from them."
   },
   "meta": {
     "title": "Multi-Cohort Meta-Analysis",

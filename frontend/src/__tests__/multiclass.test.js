@@ -264,3 +264,23 @@ describe('Simple mode', () => {
     }
   })
 })
+
+describe('the family of models behind a two-class problem', () => {
+  it('is listed in the details of the model, best first', async () => {
+    const res = results()
+    const alt = (rank, features, auc) => ({
+      rank, metrics: { language: 'ternary', data_type: 'raw', k: Object.keys(features).length, auc }, named_features: features,
+    })
+    res.multiclass.submodels[0].alternatives = [alt(0, { f0: 1, f1: -1 }, 0.99), alt(1, { f0: 1, f2: -1 }, 0.97)]
+    res.multiclass.submodels[0].population_size = 40
+    const wrapper = await mountResults(res)
+    await wrapper.findAll('tbody button')[0].trigger('click')
+    const detail = wrapper.find('.mc-detail-row')
+    expect(detail.find('.mc-alt-title').text()).toBe('Models found for this two-class problem (2 of 40)')
+    expect(detail.findAll('.mc-alt tbody tr').map(r => r.find('.mc-formula').text())).toEqual(['f0 - f1', 'f0 - f2'])
+    // a sub-model without stored alternatives shows its rule only
+    await wrapper.findAll('tbody button')[0].trigger('click')
+    await wrapper.findAll('.mc-section tbody > tr > td > button')[1].trigger('click')
+    expect(wrapper.find('.mc-detail-row .mc-alt').exists()).toBe(false)
+  })
+})

@@ -551,6 +551,10 @@ def _class_predictions(sample_names, labels, predicted, classes):
     return out
 
 
+# Models kept per two-class problem of a multiclass job, besides the one used.
+MAX_ALTERNATIVES = 20
+
+
 def _run_multiclass_worker(param_path: str, param_yaml: dict, results_path: str):
     """Run a multiclass job: one binary sub-model per sub-problem, combined into one classifier.
 
@@ -570,7 +574,15 @@ def _run_multiclass_worker(param_path: str, param_yaml: dict, results_path: str)
     param.load(param_path)
 
     print("[worker] Starting gpredomics multiclass fit...", flush=True)
-    experiment = gpredomicspy.fit_multiclass(param)
+    try:
+        experiment = gpredomicspy.fit_multiclass(param)
+    except BaseException as e:  # a Rust panic is not an Exception
+        # One two-class problem (possibly inside a cross-validation fold) ended with no
+        # model: say which one and what to change, instead of a crash trace.
+        if "No model was produced" in str(e):
+            print(f"[error] {e}.\n{NO_MODEL_MESSAGE}", flush=True)
+            sys.exit(1)
+        raise
     fit_dur = _time.monotonic() - t_wall_start
     print(f"[worker] Fit complete. ({fit_dur:.1f}s)", flush=True)
 
@@ -597,6 +609,17 @@ def _run_multiclass_worker(param_path: str, param_yaml: dict, results_path: str)
         if test is not None:
             entry["test_auc"] = test["submodel_auc"][i]
             entry["test_accuracy"] = test["submodel_accuracy"][i]
+        # The family of models the search found for this two-class problem: the
+        # alternatives to the model that was kept.
+        try:
+            family = experiment.sub_experiment(i).best_population()
+            entry["population_size"] = len(family)
+            entry["alternatives"] = [
+                {"rank": r, **_model_entry(family.get_individual(r), feature_names)}
+                for r in range(min(len(family), MAX_ALTERNATIVES))
+            ]
+        except BaseException as e:  # a Rust panic is not an Exception
+            print(f"[worker] Warning: models of sub-problem {i} not extracted: {e}", flush=True)
         # A z-score model is applied with the statistics of its own two-class
         # training samples; kept so the model can classify new samples later.
         means, stds = sub.get("feature_means") or {}, sub.get("feature_stds") or {}

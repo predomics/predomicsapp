@@ -191,6 +191,21 @@ async def export_csv(
                     "; ".join(f"{name}={coef}" for name, coef in sorted(named.items())),
                     format_model_formula(sub, feature_names),
                 ])
+            # The alternatives the search found for each two-class problem, when stored
+            alternatives = [(sub, alt) for sub in mc.get("submodels", []) for alt in sub.get("alternatives", [])]
+            if alternatives:
+                writer.writerow([])
+                writer.writerow(["Other models found for each two-class problem (rank 1 is the best of the search)"])
+                writer.writerow(["Positive class", "Negative class", "Rank", "Language", "Data Type", "k",
+                                 "Train AUC", "Formula"])
+                for sub, alt in alternatives:
+                    m = alt.get("metrics", {})
+                    writer.writerow([
+                        sub.get("positive_label", ""),
+                        sub.get("negative_label") if sub.get("negative_label") is not None else "(all other classes)",
+                        alt.get("rank", 0) + 1, m.get("language", ""), m.get("data_type", ""), m.get("k", ""),
+                        m.get("auc", ""), format_model_formula(alt, feature_names),
+                    ])
             filename = f"multiclass_models_{job_id[:8]}.csv"
 
         else:
