@@ -172,8 +172,8 @@
           <span aria-hidden="true">&#8615;</span> {{ exporting ? $t('results.exporting') : $t('results.export') }}
         </button>
         <div class="export-menu" v-if="exportMenuOpen" role="menu">
-          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('report')">{{ $t('results.htmlReport') }}</button>
-          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('pdf')">{{ $t('results.pdfReport') }}</button>
+          <button type="button" role="menuitem" @click="doExport('report')">{{ $t('results.htmlReport') }}</button>
+          <button type="button" role="menuitem" @click="doExport('pdf')">{{ $t('results.pdfReport') }}</button>
           <button type="button" role="menuitem" @click="doExport('json')">{{ $t('results.fullJson') }}</button>
           <button type="button" role="menuitem" v-if="isMulticlassJob" @click="doExport('csv', 'multiclass_summary')">{{ $t('results.csvMcSummary') }}</button>
           <button type="button" role="menuitem" v-if="isMulticlassJob" @click="doExport('csv', 'multiclass_models')">{{ $t('results.csvMcModels') }}</button>
@@ -184,7 +184,7 @@
           <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('csv', 'generation_tracking')">{{ $t('results.csvGenerations') }}</button>
           <button type="button" role="menuitem" v-if="juryData" @click="doExport('csv', 'jury_predictions')">{{ $t('results.csvJuryPredictions') }}</button>
           <hr v-if="!isMulticlassJob" />
-          <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('notebook', 'python')">{{ $t('results.pythonNotebook') }}</button>
+          <button type="button" role="menuitem" @click="doExport('notebook', 'python')">{{ $t('results.pythonNotebook') }}</button>
           <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('notebook', 'r')">{{ $t('results.rNotebook') }}</button>
         </div>
       </div>

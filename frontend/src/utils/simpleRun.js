@@ -20,6 +20,8 @@ export function buildSimplePayload(presetId = DEFAULT_SIMPLE_PRESET) {
     if (!payload[cat]) continue
     Object.assign(payload[cat], vals)
   }
+  // Two classes or more: the server decides from the label file.
+  payload.general.task = 'auto'
   return payload
 }
 

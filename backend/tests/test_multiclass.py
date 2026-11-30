@@ -580,3 +580,167 @@ def test_real_job_with_cross_validation_and_sharing(tmp_path):
     assert dict(zip(out["sample_names"], out["predicted_classes"])) == {
         p["name"]: p["predicted"] for p in mc["predictions"]["test"]
     }
+
+
+class TestReports:
+    def _results(self, cv=True):
+        results = _stored_results()
+        mc = results["multiclass"]
+        mc["sharing"], mc["core_features"] = "semi_constrained", ["f0"]
+        if cv:
+            fold = {"train": {"n": 4, "accuracy": 1.0},
+                    "valid": {"n": 2, "accuracy": 0.5, "balanced_accuracy": 0.5, "macro_f1": 0.4},
+                    "k": 2, "features": ["f0", "f1"]}
+            mc["cv"] = {"folds": [fold, fold, fold],
+                        **{k: {"mean": 0.5, "sd": 0.0} for k in
+                           ("accuracy", "balanced_accuracy", "macro_f1", "train_accuracy")}}
+        return results
+
+    def test_html_report_is_self_contained_and_complete(self):
+        from app.services import multiclass_report
+
+        text = multiclass_report.report_html("job123456789abc", "CRC <stages>", self._results(), {"general": {"algo": "ga"}})
+        assert text.startswith("<!DOCTYPE html>") and "<script" not in text and "http" not in text
+        assert "CRC &lt;stages&gt;" in text                      # names are escaped
+        for expected in ("3 classes (adenoma, cancer, control)", "one-vs-one", "semi-constrained",
+                         "Cross-validation (3 folds)", "Confusion matrix — test samples",
+                         "Confusion matrix — training samples", "Shared variables (1)",
+                         "cancer from adenoma", "f1 - f0 ≥ 0", "Misclassified samples (1 of 1, test samples)"):
+            assert expected in text, expected
+
+    def test_html_report_without_test_data_says_the_numbers_are_optimistic(self):
+        from app.services import multiclass_report
+
+        results = self._results(cv=False)
+        results["multiclass"]["test"] = None
+        results["multiclass"]["predictions"].pop("test")
+        text = multiclass_report.report_html("j", "job", results)
+        assert "optimistic" in text and "Cross-validation" not in text
+        assert "Confusion matrix — test samples" not in text
+        assert "Every sample is classified correctly." in text
+
+    def test_pdf_report(self):
+        from app.services import multiclass_report
+
+        pdf = multiclass_report.report_pdf("job123456789abc", "CRC stages", self._results())
+        assert pdf[:5] == b"%PDF-" and len(pdf) > 2000
+
+    def test_notebook_parameters_are_valid_and_point_to_the_readers_files(self):
+        from app.services import multiclass_report
+
+        param = {"general": {"task": "multiclass", "algo": "beam", "save_exp": "/srv/job/experiment.bin"},
+                 "data": {"X": "/srv/secret/X.tsv", "y": "/srv/secret/y.tsv", "Xtest": "", "ytest": "",
+                          "classes": CLASSES},
+                 "multiclass": {"strategy": "ovo"}, "voting": {}}
+        nb = multiclass_report.python_notebook("job123456789abc", "CRC stages", self._results(), param)
+        code = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+        assert nb["nbformat"] == 4 and any("fit_multiclass" in c for c in code)
+        assert "/srv/" not in json.dumps(nb)                    # no server path leaks into the notebook
+        scope = {"X_PATH": "my X.tsv", "Y_PATH": "my y.tsv", "X_TEST_PATH": "", "Y_TEST_PATH": ""}
+        parameters = next(c for c in code if c.startswith("PARAMETERS"))
+        exec(parameters.split("param_path")[0], scope)        # noqa: S102 - the notebook's own cell
+        written = yaml.safe_load(scope["PARAMETERS"])
+        assert written["data"]["X"] == "my X.tsv" and written["data"]["Xtest"] == ""
+        assert written["data"]["classes"] == CLASSES and written["voting"] == {}
+        assert "save_exp" not in written["general"]
+
+
+class TestReportEndpoints(TestEndpointsOnAMulticlassJob):
+    @pytest.mark.asyncio
+    async def test_report_pdf_and_notebook(self, auth_client, db_session):  # noqa: F811
+        pid, job_id = await self._job(auth_client, db_session)
+        base = f"/api/export/{pid}/jobs/{job_id}"
+
+        resp = await auth_client.get(f"{base}/report")
+        assert resp.status_code == 200 and "Two-class models" in resp.text
+
+        resp = await auth_client.get(f"{base}/pdf")
+        assert resp.status_code == 200 and resp.content[:5] == b"%PDF-"
+
+        resp = await auth_client.get(f"{base}/notebook", params={"lang": "python"})
+        assert resp.status_code == 200, resp.text
+        assert any("fit_multiclass" in "".join(c["source"]) for c in resp.json()["cells"])
+
+        resp = await auth_client.get(f"{base}/notebook", params={"lang": "r"})
+        assert resp.status_code == 400 and "Python notebook only" in resp.text
+
+
+def test_the_notebook_of_a_real_job_runs(tmp_path):
+    gpredomicspy = pytest.importorskip("gpredomicspy")
+    if not hasattr(gpredomicspy, "fit_multiclass"):
+        pytest.skip("installed engine has no multiclass support")
+    from app.services import multiclass_report
+
+    results, x_test, y_test = _run_real(tmp_path, {"language": "bin,ter", "data_type": "raw"},
+                                        {"strategy": "ovo"}, noisy=False)
+    param = yaml.safe_load((tmp_path / "param.yaml").read_text())
+    nb = multiclass_report.python_notebook("job123456789abc", "real", results, param)
+    scope: dict = {}
+    for cell in nb["cells"]:
+        source = "".join(cell["source"])
+        if cell["cell_type"] != "code" or source.startswith("#"):
+            continue
+        if source.startswith("X_PATH"):
+            source = (f'X_PATH = {x_test.replace("Xtest", "Xtrain")!r}\nY_PATH = {y_test.replace("Ytest", "Ytrain")!r}\n'
+                      f'X_TEST_PATH = {x_test!r}\nY_TEST_PATH = {y_test!r}')
+        exec(source, scope)                                     # noqa: S102 - the notebook's own cells
+    again = scope["experiment"]
+    assert again.classes() == results["multiclass"]["classes"]
+    assert dict(again.test_metrics())["confusion"] == results["multiclass"]["test"]["confusion"]
+
+
+class TestAutomaticTask:
+    """``general.task = "auto"`` (Simple mode): the label file decides."""
+
+    def _resolved(self, tmp_path, labels, monkeypatch, general=None, supported=True):
+        monkeypatch.setattr(ml_engine, "supports_multiclass", lambda: supported)
+        cfg = {"general": {"task": "auto", **(general or {})}}
+        ml_engine.resolve_task(cfg, _write_labels(tmp_path / "y.tsv", labels))
+        return cfg["general"]["task"]
+
+    def test_three_named_classes_make_a_multiclass_run(self, tmp_path, monkeypatch):
+        assert self._resolved(tmp_path, ["control", "cancer", "adenoma", "cancer"], monkeypatch) == "multiclass"
+        assert self._resolved(tmp_path, ["1", "2", "3", "4"], monkeypatch) == "multiclass"
+
+    def test_two_classes_stay_a_two_class_run(self, tmp_path, monkeypatch):
+        assert self._resolved(tmp_path, ["0", "1", "1"], monkeypatch) is None
+        assert self._resolved(tmp_path, ["sick", "healthy"], monkeypatch) is None
+
+    def test_labels_0_1_2_stay_two_classes_with_unknown_samples(self, tmp_path, monkeypatch):
+        assert self._resolved(tmp_path, ["0", "1", "2", "1"], monkeypatch) is None
+
+    def test_a_continuous_target_or_an_old_engine_is_never_multiclass(self, tmp_path, monkeypatch):
+        labels = ["a", "b", "c"]
+        assert self._resolved(tmp_path, labels, monkeypatch, general={"fit": "spearman"}) is None
+        assert self._resolved(tmp_path, labels, monkeypatch, supported=False) is None
+        assert self._resolved(tmp_path, [f"{i / 7:.3f}" for i in range(40)], monkeypatch) is None
+
+    def test_an_explicit_choice_is_left_alone(self, tmp_path):
+        cfg = {"general": {"task": "binary"}}
+        ml_engine.resolve_task(cfg, _write_labels(tmp_path / "y.tsv", ["a", "b", "c"]))
+        assert cfg["general"]["task"] == "binary"
+
+    def test_auto_never_reaches_the_parameter_file(self, tmp_path):
+        y_path = _write_labels(tmp_path / "y.tsv", ["0", "1"])
+        path = ml_engine.write_param_yaml({"general": {"task": "auto"}}, "X.tsv", y_path, output_dir=str(tmp_path))
+        with open(path) as f:
+            assert "task" not in yaml.safe_load(f)["general"]
+
+    @pytest.mark.asyncio
+    async def test_run_endpoint_stores_the_resolved_task(self, auth_client, monkeypatch):  # noqa: F811
+        from unittest.mock import patch
+
+        monkeypatch.setattr(ml_engine, "supports_multiclass", lambda: True)
+        create = await auth_client.post("/api/projects/", params={"name": "auto_task"})
+        pid = create.json()["project_id"]
+        await auth_client.post(f"/api/projects/{pid}/datasets", files={
+            "file": ("X.tsv", b"id\ts1\ts2\ts3\nf1\t0.1\t0.2\t0.3\nf2\t0.3\t0.4\t0.1\n", "text/plain")})
+        await auth_client.post(f"/api/projects/{pid}/datasets", files={
+            "file": ("y.tsv", b"id\tclass\ns1\ta\ns2\tb\ns3\tc\n", "text/plain")})
+        files = [d["files"][0]["id"] for d in (await auth_client.get(f"/api/projects/{pid}")).json()["datasets"]]
+        with patch("app.services.engine.HAS_ENGINE", False):
+            resp = await auth_client.post(f"/api/analysis/{pid}/run", json={"general": {"task": "auto"}},
+                                          params={"x_file_id": files[0], "y_file_id": files[1]})
+        assert resp.status_code == 200, resp.text
+        config = (await auth_client.get(f"/api/analysis/{pid}/jobs/{resp.json()['job_id']}/config")).json()
+        assert json.dumps(config).count('"task": "multiclass"') == 1

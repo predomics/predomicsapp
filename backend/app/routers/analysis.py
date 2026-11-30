@@ -140,9 +140,17 @@ def _prepare_config(config: RunConfig | dict, label: str = "", y_path: str = "")
     # A GA run that cannot select two parents makes the engine panic at the first
     # generation: refuse it now, with the values to change.
     try:
+        if y_path:
+            was_auto = general.get("task") == "auto"
+            engine.resolve_task(cfg, y_path)
+            if was_auto and engine.is_multiclass(cfg):
+                # What a multiclass run cannot be combined with (see RunConfig).
+                RunConfig.model_validate(cfg)
         engine.check_ga_selection(cfg)
         if y_path:
             engine.check_multiclass(cfg, y_path)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc.errors()[0].get("msg")))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"{label}: {exc}" if label else str(exc))
     return cfg
@@ -733,6 +741,7 @@ async def get_job_detail(
         sample_names=results.get("sample_names", []),
         best_individual=IndividualResponse(**best) if best else None,
         mock=bool(results.get("mock")) or None,
+        multiclass=bool(results.get("multiclass")) or None,
     )
 
 

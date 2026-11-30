@@ -255,3 +255,12 @@ describe('cross-validation and shared variables in the results', () => {
     expect(section.findAll('li').map(l => l.text())).toEqual(['f0', 'f3'])
   })
 })
+
+describe('Simple mode', () => {
+  it('leaves the choice between two classes and more to the server', async () => {
+    const { buildSimplePayload } = await import('../utils/simpleRun')
+    for (const preset of ['quick', 'standard', 'thorough']) {
+      expect(buildSimplePayload(preset).general.task).toBe('auto')
+    }
+  })
+})

@@ -59,8 +59,9 @@ class JobStatus(str, Enum):
 # ---------------------------------------------------------------------------
 
 class GeneralParams(BaseModel):
-    # None = two classes (or regression, according to `fit`); "multiclass" = three or more
-    task: Optional[Literal["binary", "multiclass"]] = None
+    # None = two classes (or regression, according to `fit`); "multiclass" = three or more;
+    # "auto" = decided from the label file when the job is launched
+    task: Optional[Literal["binary", "multiclass", "auto"]] = None
     algo: Algorithm = Algorithm.ga
     language: str = "bin,ter,ratio"
     data_type: str = "raw,prev"
@@ -399,6 +400,7 @@ class ExperimentSummary(BaseModel):
     error_message: Optional[str] = None
     started_at: Optional[str] = None
     mock: Optional[bool] = None  # True when results were fabricated by the mock engine
+    multiclass: Optional[bool] = None  # True for a multiclass job (its results have no single best model)
 
 
 class BatchSweepConfig(BaseModel):

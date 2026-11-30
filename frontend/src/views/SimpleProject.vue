@@ -92,6 +92,14 @@
       <!-- Result -->
       <template v-else-if="result">
         <div v-if="resultLoading" class="muted">{{ $t('common.loading') }}</div>
+        <!-- Three or more classes: the result is a classifier made of several two-class models -->
+        <MulticlassResults
+          v-else-if="detail && detail.multiclass && fullResults"
+          :results="fullResults"
+          :project-id="projectId"
+          :job-id="selectedJobId || ''"
+        />
+        <div v-else-if="detail && detail.multiclass" class="muted">{{ $t('common.loading') }}</div>
         <template v-else-if="detail">
           <div class="verdict" :class="grade">
             <div class="verdict-score">
@@ -148,6 +156,7 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { api } from '../api'
+import MulticlassResults from '../components/results/MulticlassResults.vue'
 import { useProjectStore } from '../stores/project'
 import { useUiModeStore } from '../stores/uiMode'
 import { allProjectFiles } from '../utils/analysis'
@@ -327,17 +336,23 @@ async function cancel() {
 
 // ── Step 3: result ────────────────────────────────────────────────────────
 const detail = ref(null)
+const fullResults = ref(null)
 const resultLoading = ref(false)
 let detailSeq = 0
 
 watch(selectedJobId, async (id) => {
   detail.value = null
+  fullResults.value = null
   if (!id) return
   const mine = ++detailSeq
   resultLoading.value = true
   try {
     const { data } = await api.analysis.jobDetail(props.projectId, id, { silentError: true })
     if (mine === detailSeq) detail.value = data
+    if (data.multiclass) {
+      const { data: raw } = await api.analysis.jobResults(props.projectId, id, { silentError: true, timeout: LONG_TIMEOUT_MS })
+      if (mine === detailSeq) fullResults.value = raw
+    }
   } catch (e) { ignoreError(e) } finally {
     if (mine === detailSeq) resultLoading.value = false
   }

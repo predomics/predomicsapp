@@ -2335,16 +2335,16 @@
       "x": "Measurements",
       "xHint": "Features in rows, samples in columns (.tsv or .csv)",
       "y": "Groups",
-      "yHint": "One line per sample: sample name, then its group (0 or 1)",
+      "yHint": "One line per sample: sample name, then its group (0 or 1, or a group name when there are three groups or more)",
       "missing": "Not added yet",
       "choose": "Choose a file",
       "replace": "Replace",
       "formatTitle": "What should the files look like?",
-      "formatText": "Tab- or comma-separated text. The first file has one row per feature; the second gives the group of each sample. Sample names must match."
+      "formatText": "Tab- or comma-separated text. The first file has one row per feature; the second gives the group of each sample. Sample names must match. With three groups or more, write the group names (for example control, adenoma, cancer): one small model is then built for each pair of groups."
     },
     "step2": {
       "title": "Run the analysis",
-      "help": "Predomics looks for a small set of features that tells the two groups apart. Choose how long it may search.",
+      "help": "Predomics looks for a small set of features that tells the groups apart. Choose how long it may search.",
       "run": "Run the analysis",
       "needData": "Add both files first.",
       "readOnly": "You can view this project but not run analyses in it."

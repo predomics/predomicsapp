@@ -8,6 +8,8 @@ import io
 import json
 from datetime import datetime
 
+import yaml
+
 from fastapi import APIRouter, HTTPException, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
@@ -16,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..core.database import get_db
 from ..core.deps import get_current_user, get_project_access
 from ..models.db_models import User, Job
-from ..services import results_io
+from ..services import multiclass_report, results_io
 from ..services.model_format import format_model_formula, model_terms
 
 router = APIRouter(prefix="/export", tags=["export"])
@@ -231,6 +233,15 @@ async def export_report(
     """
     job, results = await _get_job_results(project_id, job_id, user, db)
 
+    if results.get("multiclass"):
+        html = await asyncio.to_thread(
+            multiclass_report.report_html, job_id, job.name or job_id[:8], results, job.config,
+        )
+        return StreamingResponse(
+            iter([html]), media_type="text/html",
+            headers={"Content-Disposition": f'attachment; filename="predomics_report_{job_id[:8]}.html"'},
+        )
+
     best = results.get("best_individual", {})
     feature_names = results.get("feature_names", [])
     tracking = results.get("generation_tracking", [])
@@ -348,6 +359,8 @@ async def export_pdf(
     from ..services.pdf_report import generate_pdf
 
     job_name = job.name or job_id[:8]
+    if results.get("multiclass"):
+        generate_pdf = multiclass_report.report_pdf
     # Rendering the PDF is CPU-bound: keep it off the event loop
     pdf_bytes = await asyncio.to_thread(
         generate_pdf,
@@ -378,6 +391,21 @@ async def export_notebook(
 
     config = job.config or {}
     job_name = job.name or job_id[:8]
+
+    if results.get("multiclass"):
+        if lang != "python":
+            raise HTTPException(status_code=400, detail="A multiclass job has a Python notebook only (lang=python).")
+        param_path = results_io.job_dir(project_id, job_id) / "param.yaml"
+        try:
+            param = yaml.safe_load(param_path.read_text()) or {}
+        except (OSError, yaml.YAMLError):
+            raise HTTPException(status_code=404, detail="The parameter file of this job is no longer available.")
+        notebook = multiclass_report.python_notebook(job_id, job_name, results, param)
+        return StreamingResponse(
+            iter([json.dumps(notebook, indent=1)]), media_type="application/x-ipynb+json",
+            headers={"Content-Disposition": f'attachment; filename="predomics_analysis_{job_id[:8]}.ipynb"'},
+        )
+
     best = results.get("best_individual", {})
     feature_names = results.get("feature_names", [])
 

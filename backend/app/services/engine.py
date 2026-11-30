@@ -99,6 +99,41 @@ def multiclass_classes(config: dict, y_path: str) -> list[str]:
     return classes
 
 
+def _label_values(y_path: str) -> list[str]:
+    """Distinct labels of a label file, as text, sorted."""
+    import pandas as pd
+
+    labels = pd.read_csv(y_path, sep="\t", index_col=0, dtype=str)
+    if labels.shape[1] == 0:
+        return []
+    values = labels.iloc[:, 0].dropna().map(str.strip)
+    return sorted({v for v in values if v})
+
+
+def resolve_task(config: dict, y_path: str) -> None:
+    """Replace ``general.task == "auto"`` by what the label file calls for.
+
+    Multiclass when the labels hold three or more classes and the engine can run
+    it; a two-class run otherwise. Labels made only of 0, 1 and 2 stay a two-class
+    run: there, 2 marks a sample of unknown class. A continuous target (regression
+    fit) is never multiclass.
+    """
+    general = config.setdefault("general", {})
+    if general.get("task") != "auto":
+        return
+    general["task"] = None
+    fit = general.get("fit")
+    fit = fit.value if hasattr(fit, "value") else fit
+    if fit in REGRESSION_FIT_FUNCTIONS or not supports_multiclass():
+        return
+    try:
+        labels = _label_values(y_path)
+    except (OSError, ValueError):
+        return
+    if 3 <= len(labels) <= MAX_CLASSES and not set(labels) <= {"0", "1", "2"}:
+        general["task"] = "multiclass"
+
+
 def check_multiclass(config: dict, y_path: str) -> None:
     """Refuse a multiclass run the engine or the labels cannot honour (ValueError)."""
     if not is_multiclass(config):

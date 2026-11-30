@@ -2335,16 +2335,16 @@
       "x": "Mesures",
       "xHint": "Variables en lignes, échantillons en colonnes (.tsv ou .csv)",
       "y": "Groupes",
-      "yHint": "Une ligne par échantillon : son nom, puis son groupe (0 ou 1)",
+      "yHint": "Une ligne par échantillon : son nom, puis son groupe (0 ou 1, ou un nom de groupe s'il y a trois groupes ou plus)",
       "missing": "Pas encore ajouté",
       "choose": "Choisir un fichier",
       "replace": "Remplacer",
       "formatTitle": "À quoi doivent ressembler les fichiers ?",
-      "formatText": "Texte séparé par des tabulations ou des virgules. Le premier fichier a une ligne par variable ; le second donne le groupe de chaque échantillon. Les noms d'échantillons doivent correspondre."
+      "formatText": "Texte séparé par des tabulations ou des virgules. Le premier fichier a une ligne par variable ; le second donne le groupe de chaque échantillon. Les noms d'échantillons doivent correspondre. Avec trois groupes ou plus, écrivez les noms des groupes (par exemple témoin, adénome, cancer) : un petit modèle est alors construit pour chaque paire de groupes."
     },
     "step2": {
       "title": "Lancer l'analyse",
-      "help": "Predomics cherche un petit ensemble de variables qui distingue les deux groupes. Choisissez combien de temps la recherche peut durer.",
+      "help": "Predomics cherche un petit ensemble de variables qui distingue les groupes. Choisissez combien de temps la recherche peut durer.",
       "run": "Lancer l'analyse",
       "needData": "Ajoutez d'abord les deux fichiers.",
       "readOnly": "Vous pouvez consulter ce projet mais pas y lancer d'analyse."
