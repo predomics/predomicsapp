@@ -148,6 +148,14 @@
       </div>
     </section>
 
+    <!-- Applying the classifier to other samples -->
+    <section class="mc-section" v-if="projectId && jobId">
+      <h3>{{ $t('results.externalValidation') }}</h3>
+      <p class="mc-desc">{{ $t('results.mcValidationDesc') }}</p>
+      <button type="button" class="btn-sm btn-outline" @click="validating = true">{{ $t('results.validateOnNewData') }}</button>
+      <ValidateModal v-if="validating" :project-id="projectId" :job-id="jobId" multiclass @close="validating = false" />
+    </section>
+
     <!-- Samples the classifier got wrong -->
     <section class="mc-section">
       <h3>{{ $t('results.mcErrors', { n: errors.length, total: scoredPredictions.length }) }}</h3>
@@ -188,6 +196,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ModelFormula from './ModelFormula.vue'
+import ValidateModal from '../ValidateModal.vue'
 import { formatModelFormula } from '../../utils/modelTerms'
 import { shortFeatureName } from '../../utils/chartLabels'
 
@@ -196,6 +205,9 @@ const props = defineProps({
   results: { type: Object, required: true },
   /** Optional display label for a feature name (e.g. species annotation). */
   labelOf: { type: Function, default: n => n },
+  /** Project and job, to classify new samples with this model (hidden without them). */
+  projectId: { type: String, default: '' },
+  jobId: { type: String, default: '' },
 })
 
 const { t } = useI18n()
@@ -208,6 +220,7 @@ const submodels = computed(() => mc.value?.submodels || [])
 const shown = ref('test')
 const opened = ref(null)
 const allErrors = ref(false)
+const validating = ref(false)
 watch(mc, () => {
   shown.value = 'test'
   opened.value = null

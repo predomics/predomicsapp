@@ -15,7 +15,7 @@
         </label>
 
         <label class="file-label">
-          {{ $t('modals.yLabels') }} <em class="optional">{{ $t('modals.yLabelsOptional') }}</em>
+          {{ $t('modals.yLabels') }} <em class="optional">{{ multiclass ? $t('modals.yLabelsOptionalMc') : $t('modals.yLabelsOptional') }}</em>
           <input type="file" accept=".tsv,.csv,.txt" @change="onYFile" />
         </label>
 
@@ -40,8 +40,76 @@
             <span class="badge">{{ $t('modals.nSamples', { n: result.n_samples }) }}</span>
           </div>
 
+          <!-- Multiclass model: the predicted class is a name, there is no single score -->
+          <template v-if="isMulticlass">
+            <template v-if="result.evaluation">
+              <div class="metrics-grid">
+                <div class="metric-card">
+                  <div class="metric-value">{{ result.evaluation.accuracy.toFixed(4) }}</div>
+                  <div class="metric-label">{{ $t('results.mcAccuracy') }}</div>
+                </div>
+                <div class="metric-card">
+                  <div class="metric-value">{{ result.evaluation.balanced_accuracy.toFixed(4) }}</div>
+                  <div class="metric-label">{{ $t('results.mcBalancedAccuracy') }}</div>
+                </div>
+                <div class="metric-card">
+                  <div class="metric-value">{{ result.evaluation.macro_f1.toFixed(4) }}</div>
+                  <div class="metric-label">{{ $t('results.mcMacroF1') }}</div>
+                </div>
+                <div class="metric-card">
+                  <div class="metric-value">{{ result.evaluation.n_evaluated }}</div>
+                  <div class="metric-label">{{ $t('modals.mcEvaluated') }}</div>
+                </div>
+              </div>
+              <p v-if="result.evaluation.n_labels_unknown" class="hint">
+                {{ $t('modals.mcUnknownLabels', { n: result.evaluation.n_labels_unknown, classes: result.classes.join(', ') }) }}
+              </p>
+              <div class="confusion-section">
+                <h5>{{ $t('modals.confusionMatrix') }}</h5>
+                <table class="confusion-table">
+                  <thead>
+                    <tr>
+                      <th>{{ $t('results.mcTrueClass') }}</th>
+                      <th v-for="name in result.classes" :key="name">{{ name }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(row, r) in result.evaluation.confusion" :key="result.classes[r]">
+                      <td class="row-label">{{ result.classes[r] }}</td>
+                      <td v-for="(count, p) in row" :key="result.classes[p]" :class="{ 'mc-diagonal': r === p }">{{ count }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+
+            <div class="predictions-section">
+              <h5>{{ $t('modals.perSamplePredictions', { n: result.sample_names.length }) }}</h5>
+              <div class="predictions-scroll">
+                <table class="predictions-table">
+                  <thead>
+                    <tr>
+                      <th>{{ $t('modals.colSample') }}</th>
+                      <th>{{ $t('modals.colPredicted') }}</th>
+                      <th v-if="result.real_labels">{{ $t('results.mcTrueClass') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(name, i) in result.sample_names" :key="name">
+                      <td>{{ name }}</td>
+                      <td>{{ result.predicted_labels[i] }}</td>
+                      <td v-if="result.real_labels" :class="{ 'mc-wrong': result.real_labels[i] && result.real_labels[i] !== result.predicted_labels[i] }">
+                        {{ result.real_labels[i] ?? '—' }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </template>
+
           <!-- Evaluation metrics -->
-          <div v-if="result.evaluation" class="metrics-grid">
+          <div v-if="result.evaluation && !isMulticlass" class="metrics-grid">
             <div class="metric-card">
               <div class="metric-value">{{ result.evaluation.auc.toFixed(4) }}</div>
               <div class="metric-label">{{ $t('results.auc') }}</div>
@@ -61,7 +129,7 @@
           </div>
 
           <!-- Confusion matrix -->
-          <div v-if="result.evaluation" class="confusion-section">
+          <div v-if="result.evaluation && !isMulticlass" class="confusion-section">
             <h5>{{ $t('modals.confusionMatrix') }}</h5>
             <table class="confusion-table">
               <thead>
@@ -83,7 +151,7 @@
           </div>
 
           <!-- Per-sample predictions table -->
-          <div class="predictions-section">
+          <div v-if="!isMulticlass" class="predictions-section">
             <h5>{{ $t('modals.perSamplePredictions', { n: result.sample_names.length }) }}</h5>
             <div class="predictions-scroll">
               <table class="predictions-table">
@@ -121,7 +189,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api } from '../api'
 import { apiError } from '../utils/apiError'
 import { vDialog } from '../directives/dialog'
@@ -130,6 +198,8 @@ import { vDialog } from '../directives/dialog'
 const props = defineProps({
   projectId: { type: String, required: true },
   jobId: { type: String, required: true },
+  /** The job is a multiclass one: labels are class names, not 0/1. */
+  multiclass: { type: Boolean, default: false },
 })
 defineEmits(['close'])
 
@@ -139,6 +209,7 @@ const featuresInRows = ref(true)
 const running = ref(false)
 const error = ref('')
 const result = ref(null)
+const isMulticlass = computed(() => result.value?.task === 'multiclass')
 
 function onXFile(e) {
   xFile.value = e.target.files[0] || null
@@ -175,6 +246,8 @@ async function runValidation() {
 </script>
 
 <style scoped>
+.mc-diagonal { font-weight: 700; }
+.mc-wrong { color: var(--danger, #cd1e1a); font-weight: 600; }
 .modal-overlay {
   position: fixed; inset: 0;
   background: rgba(0, 0, 0, 0.6);

@@ -175,6 +175,9 @@
           <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('report')">{{ $t('results.htmlReport') }}</button>
           <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('pdf')">{{ $t('results.pdfReport') }}</button>
           <button type="button" role="menuitem" @click="doExport('json')">{{ $t('results.fullJson') }}</button>
+          <button type="button" role="menuitem" v-if="isMulticlassJob" @click="doExport('csv', 'multiclass_summary')">{{ $t('results.csvMcSummary') }}</button>
+          <button type="button" role="menuitem" v-if="isMulticlassJob" @click="doExport('csv', 'multiclass_models')">{{ $t('results.csvMcModels') }}</button>
+          <button type="button" role="menuitem" v-if="isMulticlassJob" @click="doExport('csv', 'multiclass_predictions')">{{ $t('results.csvMcPredictions') }}</button>
           <hr v-if="!isMulticlassJob" />
           <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('csv', 'best_model')">{{ $t('results.csvBestModel') }}</button>
           <button type="button" role="menuitem" v-if="!isMulticlassJob" @click="doExport('csv', 'population')">{{ $t('results.csvPopulation') }}</button>
@@ -295,7 +298,7 @@
     <!-- ============================================================ -->
     <!-- CONSOLE LOG SUB-TAB                                          -->
     <!-- ============================================================ -->
-    <MulticlassResults v-if="detail && subTab === 'multiclass' && fullResults" :results="fullResults" :label-of="featureLabel" />
+    <MulticlassResults v-if="detail && subTab === 'multiclass' && fullResults" :results="fullResults" :label-of="featureLabel" :project-id="route.params.id" :job-id="selectedJobId || ''" />
 
     <ConsoleLogTab v-if="detail && subTab === 'console'" />
 

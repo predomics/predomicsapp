@@ -696,7 +696,11 @@
     "mcErrors": "Échantillons mal classés ({n} sur {total})",
     "mcNoErrors": "Tous les échantillons sont bien classés.",
     "mcSample": "Échantillon",
-    "mcShowAllErrors": "Afficher les {n} autres"
+    "mcShowAllErrors": "Afficher les {n} autres",
+    "csvMcSummary": "CSV : métriques et matrices de confusion",
+    "csvMcModels": "CSV : modèles à deux classes",
+    "csvMcPredictions": "CSV : prédictions par échantillon",
+    "mcValidationDesc": "Classer les échantillons d'une autre cohorte avec ce modèle. Avec leurs étiquettes de classe, l'exactitude et la matrice de confusion sont calculées."
   },
   "meta": {
     "title": "Méta-Analyse Multi-Cohortes",
@@ -1305,7 +1309,10 @@
     "previewCols": "{n} colonnes",
     "previewLoading": "Chargement de l'aperçu…",
     "roleFor": "Rôle de {email}",
-    "revokedFor": "Accès révoqué pour {email}"
+    "revokedFor": "Accès révoqué pour {email}",
+    "yLabelsOptionalMc": "facultatif — noms de classes comme dans les étiquettes d'apprentissage ; permet de calculer l'exactitude",
+    "mcEvaluated": "Échantillons évalués",
+    "mcUnknownLabels": "{n} échantillons ont une étiquette qui n'est pas une classe du modèle ({classes}) et sont écartés."
   },
   "comments": {
     "notes": "Notes",

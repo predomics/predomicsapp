@@ -1,8 +1,9 @@
 /**
  * Multiclass runs in the frontend: parameter form and results section.
  */
-import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { api } from '../api'
 import i18n from '../i18n/index.js'
 import en from '../i18n/locales/en.json'
 import fr from '../i18n/locales/fr.json'
@@ -159,5 +160,53 @@ describe('MulticlassResults', () => {
   it('renders nothing for a job without a multiclass block', async () => {
     const wrapper = await mountResults({ feature_names: [] })
     expect(wrapper.find('.mc').exists()).toBe(false)
+  })
+})
+
+describe('classifying new samples with a multiclass model', () => {
+  it('the Multiclass tab offers it only when it knows the job', async () => {
+    const { default: MulticlassResults } = await import('../components/results/MulticlassResults.vue')
+    const without = mount(MulticlassResults, { global: { plugins: [i18n] }, props: { results: results() } })
+    expect(without.text()).not.toContain('Validate on New Data')
+    const withJob = mount(MulticlassResults, {
+      global: { plugins: [i18n] }, props: { results: results(), projectId: 'p1', jobId: 'j1' },
+    })
+    expect(withJob.text()).toContain(en.results.validateOnNewData)
+  })
+
+  it('the dialog shows class names, the K×K confusion matrix and wrong predictions', async () => {
+    const spy = vi.spyOn(api.analysis, 'validateJob').mockResolvedValue({
+      data: {
+        task: 'multiclass', classes: CLASSES, sample_names: ['s0', 's1', 's2'], n_samples: 3,
+        predicted_classes: [0, 1, 2], predicted_labels: ['adenoma', 'cancer', 'control'],
+        real_labels: ['adenoma', 'cancer', 'cancer'], matched_features: ['f0', 'f1'], missing_features: [],
+        evaluation: {
+          accuracy: 2 / 3, balanced_accuracy: 0.5, macro_f1: 0.5556, n_evaluated: 3, n_labels_unknown: 0,
+          confusion: [[1, 0, 0], [0, 1, 1], [0, 0, 0]],
+        },
+      },
+    })
+    const { default: ValidateModal } = await import('../components/ValidateModal.vue')
+    const wrapper = mount(ValidateModal, {
+      global: { plugins: [i18n] }, props: { projectId: 'p1', jobId: 'j1', multiclass: true },
+    })
+    expect(wrapper.text()).toContain('class names as in the training labels')
+    const input = wrapper.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [new File(['x'], 'X.tsv')] })
+    await input.trigger('change')
+    await wrapper.find('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(spy).toHaveBeenCalledOnce()
+
+    expect(wrapper.findAll('.metric-value').map(m => m.text())).toEqual(['0.6667', '0.5000', '0.5556', '3'])
+    const matrix = wrapper.findAll('.confusion-table tbody tr').map(r => r.findAll('td').map(c => c.text()))
+    expect(matrix).toEqual([['adenoma', '1', '0', '0'], ['cancer', '0', '1', '1'], ['control', '0', '0', '0']])
+    const rows = wrapper.findAll('.predictions-table tbody tr')
+    expect(rows.map(r => r.findAll('td')[1].text())).toEqual(['adenoma', 'cancer', 'control'])
+    expect(rows[2].find('.mc-wrong').exists()).toBe(true)
+    expect(rows[0].find('.mc-wrong').exists()).toBe(false)
+    // nothing of the two-class layout (score column, 2×2 matrix) is drawn
+    expect(wrapper.text()).not.toContain(en.modals.colScore)
+    spy.mockRestore()
   })
 })

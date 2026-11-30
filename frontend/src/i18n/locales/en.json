@@ -696,7 +696,11 @@
     "mcErrors": "Misclassified samples ({n} of {total})",
     "mcNoErrors": "Every sample is classified correctly.",
     "mcSample": "Sample",
-    "mcShowAllErrors": "Show {n} more"
+    "mcShowAllErrors": "Show {n} more",
+    "csvMcSummary": "CSV: Metrics and confusion matrices",
+    "csvMcModels": "CSV: Two-class models",
+    "csvMcPredictions": "CSV: Predictions per sample",
+    "mcValidationDesc": "Classify the samples of another cohort with this model. With their class labels, accuracy and the confusion matrix are computed."
   },
   "meta": {
     "title": "Multi-Cohort Meta-Analysis",
@@ -1305,7 +1309,10 @@
     "previewCols": "{n} columns",
     "previewLoading": "Loading preview…",
     "roleFor": "Role of {email}",
-    "revokedFor": "Access revoked for {email}"
+    "revokedFor": "Access revoked for {email}",
+    "yLabelsOptionalMc": "optional — class names as in the training labels; enables accuracy",
+    "mcEvaluated": "Samples evaluated",
+    "mcUnknownLabels": "{n} samples have a label that is not a class of the model ({classes}) and are left out."
   },
   "comments": {
     "notes": "Notes",
