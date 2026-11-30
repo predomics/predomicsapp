@@ -256,10 +256,17 @@ class TestRunConfig:
         assert param["general"]["language"] == "ter-or"
 
     def test_param_yaml_default_max_clause_size(self, tmp_path):
-        path = ml_engine.write_param_yaml({"general": {"algo": "beam"}}, "X.tsv", "y.tsv", "", "",
-                                          output_dir=str(tmp_path))
+        path = ml_engine.write_param_yaml({"general": {"algo": "beam", "language": "ter,ter-or"}},
+                                          "X.tsv", "y.tsv", "", "", output_dir=str(tmp_path))
         with open(path) as f:
             assert yaml.safe_load(f)["beam"]["max_clause_size"] == 3
+
+    def test_param_yaml_without_or_language_omits_max_clause_size(self, tmp_path):
+        # An engine without the OR languages refuses the unknown key.
+        path = ml_engine.write_param_yaml({"general": {"algo": "beam"}, "beam": {"max_clause_size": 2}},
+                                          "X.tsv", "y.tsv", "", "", output_dir=str(tmp_path))
+        with open(path) as f:
+            assert "max_clause_size" not in yaml.safe_load(f)["beam"]
 
     @pytest.mark.asyncio
     async def test_run_endpoint_rejects_or_language_with_ga(self, auth_client):  # noqa: F811

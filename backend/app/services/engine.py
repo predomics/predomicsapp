@@ -15,7 +15,7 @@ from typing import Any
 import yaml
 
 from ..core.config import settings as app_settings
-from ..models.schemas import REGRESSION_FIT_FUNCTIONS
+from ..models.schemas import REGRESSION_FIT_FUNCTIONS, or_languages_in
 
 logger = logging.getLogger(__name__)
 
@@ -449,9 +449,12 @@ def write_param_yaml(
         "kmax": beam_cfg.pop("k_stop"),
         "best_models_criterion": beam_cfg["best_models_criterion"],
         "max_nb_of_models": beam_cfg["max_nb_of_models"],
-        # OR (clause) languages: features per clause, 0 = unlimited
-        "max_clause_size": beam_cfg["max_clause_size"],
     }
+    # OR (clause) languages: features per clause, 0 = unlimited. Written only when an
+    # OR language is asked for: an engine without them rejects the unknown key, which
+    # would otherwise fail every job, whatever its language.
+    if or_languages_in(general["language"]):
+        beam_out["max_clause_size"] = beam_cfg["max_clause_size"]
 
     mcmc = config.get("mcmc", {})
     mcmc_out = {
