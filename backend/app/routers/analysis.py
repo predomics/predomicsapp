@@ -33,7 +33,9 @@ from ..models.schemas import (
     JobStatus,
 )
 from ..services import engine, storage, audit, scitq_client, jobs, results_io
-from ..services.prediction import predict_from_model, parse_tsv, UnsupportedModelError
+from ..services.prediction import (
+    UnsupportedModelError, is_multiclass, parse_tsv, predict_from_model, predict_multiclass,
+)
 from typing import List
 from ..models.schemas import (
     BatchLaunch, BatchSummary, Detail, DuplicateGroup, ExperimentSummary, JobConfigResponse, JobLogs, JobProgress, JobResults, StabilityAnalysis, ValidationResult,
@@ -821,9 +823,8 @@ async def validate_on_new_data(
             except Exception as e:  # noqa: BLE001
                 raise HTTPException(status_code=400, detail=f"Failed to parse Y file: {e}")
         try:
-            return predict_from_model(
-                results, x_data, y_labels=y_labels, features_in_rows=features_in_rows,
-            )
+            predict = predict_multiclass if is_multiclass(results) else predict_from_model
+            return predict(results, x_data, y_labels=y_labels, features_in_rows=features_in_rows)
         except UnsupportedModelError as e:
             raise HTTPException(status_code=400, detail=str(e))
         except Exception as e:  # noqa: BLE001

@@ -264,3 +264,282 @@ def test_real_multiclass_job(tmp_path, strategy):
 
     summary = json.loads((tmp_path / "summary.json").read_text())
     assert summary["multiclass"] is True and summary["best_fit"] == mc["test"]["accuracy"] and summary["best_k"] == mc["k"]
+
+
+# ---------------------------------------------------------------------------
+# Applying a multiclass model outside the engine
+# ---------------------------------------------------------------------------
+
+OVO = [(1, 0), (2, 0), (2, 1)]
+OVA = [(0, None), (1, None), (2, None)]
+
+
+class TestAggregation:
+    def _one(self, margins, pairs, aggregation, priors=(1 / 3, 1 / 3, 1 / 3)):
+        from app.services.prediction import aggregate_margins
+        return aggregate_margins([[m] for m in margins], pairs, 3, aggregation, list(priors))[0]
+
+    def test_the_class_with_most_votes_wins(self):
+        # 1 beats 0, 2 beats 0, 1 beats 2: class 1 has two votes
+        assert self._one([1.0, 1.0, -1.0], OVO, "vote") == 1
+        assert self._one([1.0, 1.0, -1.0], OVO, "vote_tie_break") == 1
+
+    def test_a_three_way_tie_goes_to_the_most_confident_votes(self):
+        # 1 beats 0 (0.2), 0 beats 2 (3.0), 2 beats 1 (0.5): one vote each
+        margins = [0.2, -3.0, 0.5]
+        assert self._one(margins, OVO, "vote_tie_break") == 0
+        # plain vote: the most frequent training class, then the lowest index
+        assert self._one(margins, OVO, "vote", priors=(0.2, 0.5, 0.3)) == 1
+        assert self._one(margins, OVO, "vote") == 0
+
+    def test_maximization_sums_signed_margins_without_counting_votes(self):
+        # class 1 wins both of its duels narrowly; class 2 loses one narrowly, wins one widely
+        margins = [0.1, 5.0, -0.1]
+        assert self._one(margins, OVO, "vote") == 1
+        assert self._one(margins, OVO, "maximization") == 2
+
+    def test_one_vs_all(self):
+        assert self._one([-1.0, 2.0, -0.5], OVA, "vote_tie_break") == 1
+        # two classes claim the sample: the more confident one
+        assert self._one([0.4, 2.0, -0.5], OVA, "vote_tie_break") == 1
+        # no class claims it: the least rejected one
+        assert self._one([-1.0, -2.0, -0.2], OVA, "vote_tie_break") == 2
+        assert self._one([-1.0, -2.0, -0.2], OVA, "vote", priors=(0.5, 0.3, 0.2)) == 0
+
+    def test_metrics_ignore_unlabelled_samples(self):
+        from app.services.prediction import multiclass_metrics
+        m = multiclass_metrics([0, 1, 1, 2, 0], [0, 1, 2, 2, -1], 3)
+        assert m["n"] == 4 and m["accuracy"] == 0.75
+        assert m["confusion"] == [[1, 0, 0], [0, 1, 0], [0, 1, 1]]
+        assert m["recall"] == [1.0, 1.0, 0.5] and m["precision"] == [1.0, 0.5, 1.0]
+        assert m["balanced_accuracy"] == pytest.approx(2.5 / 3)
+        assert m["macro_f1"] == pytest.approx((1 + 2 / 3 + 2 / 3) / 3)
+
+
+def _write_noisy_split(folder: Path, name: str, n_per_class: int, rng: random.Random) -> tuple[str, str]:
+    """Three overlapping classes on sparse data, so that the sub-models disagree."""
+    samples, labels = [], []
+    for c, label in enumerate(CLASSES):
+        for i in range(n_per_class):
+            samples.append(f"{name}_{label}_{i}")
+            labels.append(c)
+    lines = ["feature\t" + "\t".join(samples)]
+    for f in range(40):
+        marker_of = f % 3 if f < 18 else None
+        row = []
+        for c in labels:
+            value = rng.lognormvariate(0.0, 1.0) * (2.2 if marker_of == c else 1.0)
+            row.append("0" if rng.random() < 0.3 else f"{value:.5f}")
+        lines.append(f"feature_{f}\t" + "\t".join(row))
+    x_path, y_path = folder / f"X{name}.tsv", folder / f"Y{name}.tsv"
+    x_path.write_text("\n".join(lines) + "\n")
+    y_path.write_text("sample\tclass\n" + "".join(f"{s}\t{CLASSES[c]}\n" for s, c in zip(samples, labels)))
+    return str(x_path), str(y_path)
+
+
+def _run_real(tmp_path, general, multiclass, noisy=True, seed=11):
+    rng = random.Random(seed)
+    write = _write_noisy_split if noisy else _write_split
+    x_train, y_train = write(tmp_path, "train", 30, rng)
+    x_test, y_test = write(tmp_path, "test", 15, rng)
+    cfg = RunConfig.model_validate({
+        "general": {"task": "multiclass", "algo": "beam", "thread_number": 2, **general},
+        "multiclass": multiclass,
+        "beam": {"k_start": 1, "k_stop": 4, "max_nb_of_models": 300},
+        "data": {"feature_minimal_prevalence_pct": 0, "feature_maximal_adj_pvalue": 1.0, "holdout_ratio": 0.0},
+    }).model_dump()
+    param_path = ml_engine.write_param_yaml(cfg, x_train, y_train, x_test, y_test, output_dir=str(tmp_path))
+    results_path = tmp_path / "results.json"
+    done = subprocess.run(
+        [sys.executable, "-m", "app.services.worker", param_path, str(results_path)],
+        capture_output=True, text=True, timeout=300, cwd=str(Path(__file__).resolve().parents[1]),
+    )
+    assert done.returncode == 0, done.stdout[-2000:] + done.stderr[-2000:]
+    return json.loads(results_path.read_text()), x_test, y_test
+
+
+@pytest.mark.parametrize("strategy", ["ovo", "ova"])
+@pytest.mark.parametrize("aggregation", ["vote", "vote_tie_break", "maximization"])
+@pytest.mark.parametrize("language,data_type", [
+    ("bin,ter", "raw"), ("ter", "prev"), ("ter", "log"), ("ter", "zscore"), ("ratio", "raw"),
+])
+def test_python_predictions_equal_engine_predictions(tmp_path, strategy, aggregation, language, data_type):
+    """The stored model, applied by the app, classifies every sample as the engine did."""
+    gpredomicspy = pytest.importorskip("gpredomicspy")
+    if not hasattr(gpredomicspy, "fit_multiclass"):
+        pytest.skip("installed engine has no multiclass support")
+    import pandas as pd
+    from app.services.prediction import predict_multiclass
+
+    results, x_test, y_test = _run_real(
+        tmp_path, {"language": language, "data_type": data_type},
+        {"strategy": strategy, "aggregation": aggregation},
+    )
+    mc = results["multiclass"]
+    assert {s["metrics"]["data_type"] for s in mc["submodels"]} <= {"raw", "prevalence", "log", "zscore"}
+    for name, x_path, y_path in (("test", x_test, y_test),
+                                 ("train", x_test.replace("Xtest", "Xtrain"), y_test.replace("Ytest", "Ytrain"))):
+        x = pd.read_csv(x_path, sep="\t", index_col=0)
+        y = pd.read_csv(y_path, sep="\t", index_col=0).iloc[:, 0]
+        out = predict_multiclass(results, x, y_labels=y, features_in_rows=True)
+        engine = {p["name"]: p["predicted"] for p in mc["predictions"][name]}
+        assert dict(zip(out["sample_names"], out["predicted_classes"])) == engine, name
+        for key in ("accuracy", "balanced_accuracy", "macro_precision", "macro_recall", "macro_f1"):
+            assert out["evaluation"][key] == pytest.approx(mc[name][key], abs=1e-6), (name, key)
+        assert out["evaluation"]["confusion"] == mc[name]["confusion"]
+    # The classes overlap: a test that only saw perfect predictions, or a single
+    # predicted class, would prove little.
+    assert mc["test"]["accuracy"] < 1.0
+    assert len({p["predicted"] for p in mc["predictions"]["test"]}) > 1
+
+
+def _stored_results():
+    """A small multiclass results file, as the worker writes it."""
+    def sub(index, positive, negative, features):
+        return {
+            "index": index, "positive": positive, "negative": negative,
+            "positive_label": CLASSES[positive], "negative_label": CLASSES[negative],
+            "margin_sd": 2.0, "metrics": {"language": "ternary", "data_type": "raw", "threshold": 0.0,
+                                         "k": len(features)},
+            "features": {str(i): c for i, c in features.items()},
+            "named_features": {f"f{i}": c for i, c in features.items()},
+            "train_auc": 0.9, "train_accuracy": 0.8, "test_auc": 0.7, "test_accuracy": 0.6,
+        }
+    confusion = [[2, 0, 0], [0, 1, 1], [0, 0, 2]]
+    metrics = {"n": 6, "accuracy": 5 / 6, "balanced_accuracy": 0.8, "macro_precision": 0.8, "macro_recall": 0.8,
+               "macro_f1": 0.8, "mean_submodel_auc": 0.9, "recall": [1.0, 0.5, 1.0],
+               "precision": [1.0, 1.0, 2 / 3], "confusion": confusion}
+    return {
+        "task": "multiclass", "engine": "gpredomics", "feature_names": ["f0", "f1", "f2"],
+        "sample_names": ["a"], "epsilon": 1e-5, "population": [], "generation_tracking": [],
+        "multiclass": {
+            "classes": CLASSES, "class_priors": [0.3, 0.3, 0.4], "strategy": "ovo",
+            "aggregation": "vote_tie_break", "k": 3, "features": ["f0", "f1", "f2"],
+            "train": metrics, "test": metrics, "test_source": "test",
+            # class c is the one whose feature f<c> is the largest
+            "submodels": [sub(0, 1, 0, {1: 1, 0: -1}), sub(1, 2, 0, {2: 1, 0: -1}), sub(2, 2, 1, {2: 1, 1: -1})],
+            "predictions": {
+                "train": [{"name": "a", "real": 0, "real_label": "adenoma", "predicted": 0,
+                           "predicted_label": "adenoma", "correct": True}],
+                "test": [{"name": "b", "real": 1, "real_label": "cancer", "predicted": 2,
+                          "predicted_label": "control", "correct": False},
+                         {"name": "c", "real": None, "real_label": None, "predicted": 1,
+                          "predicted_label": "cancer", "correct": None}],
+            },
+        },
+    }
+
+
+class TestStoredModel:
+    def test_predicts_names_and_scores_labels_given_as_names(self):
+        import pandas as pd
+        from app.services.prediction import predict_multiclass
+
+        x = pd.DataFrame({"f0": [5, 1, 1, 1], "f1": [1, 5, 1, 1], "f2": [1, 1, 5, 9]},
+                         index=["s0", "s1", "s2", "s3"])
+        y = pd.Series({"s0": "adenoma", "s1": "cancer", "s2": "cancer", "s3": "other", "zz": "control"})
+        out = predict_multiclass(_stored_results(), x, y_labels=y, features_in_rows=False)
+        assert out["task"] == "multiclass" and out["classes"] == CLASSES
+        assert out["predicted_labels"] == ["adenoma", "cancer", "control", "control"]
+        assert out["predicted_classes"] == [0, 1, 2, 2]
+        ev = out["evaluation"]
+        assert ev["n_evaluated"] == 3 and ev["accuracy"] == pytest.approx(2 / 3, abs=1e-6)
+        assert ev["n_labels_unmatched"] == 1         # zz is not in the data
+        assert ev["n_labels_unknown"] == 1           # "other" is not a class of the model
+        assert ev["confusion"] == [[1, 0, 0], [0, 1, 1], [0, 0, 0]]
+        assert out["real_labels"] == ["adenoma", "cancer", "cancer", "other"]
+
+    def test_numeric_class_names_survive_a_numeric_label_column(self):
+        import pandas as pd
+        from app.services.prediction import predict_multiclass
+
+        results = _stored_results()
+        results["multiclass"]["classes"] = ["0", "1", "2"]
+        x = pd.DataFrame({"f0": [5, 1], "f1": [1, 5], "f2": [1, 1]}, index=["s0", "s1"])
+        out = predict_multiclass(results, x, y_labels=pd.Series({"s0": 0.0, "s1": 1.0}), features_in_rows=False)
+        assert out["evaluation"]["n_evaluated"] == 2 and out["evaluation"]["accuracy"] == 1.0
+
+    def test_missing_features_are_reported_and_data_without_any_is_refused(self):
+        import pandas as pd
+        from app.services.prediction import UnsupportedModelError, predict_multiclass
+
+        out = predict_multiclass(_stored_results(), pd.DataFrame({"f0": [5.0], "f1": [1.0]}, index=["s"]),
+                                 features_in_rows=False)
+        assert out["missing_features"] == ["f2"] and set(out["matched_features"]) == {"f0", "f1"}
+        with pytest.raises(UnsupportedModelError, match="None of the model's features"):
+            predict_multiclass(_stored_results(), pd.DataFrame({"zz": [1.0]}, index=["s"]), features_in_rows=False)
+        with pytest.raises(UnsupportedModelError, match="no multiclass model"):
+            predict_multiclass({"multiclass": {}}, pd.DataFrame({"f0": [1.0]}), features_in_rows=False)
+
+
+class TestEndpointsOnAMulticlassJob:
+    async def _job(self, auth_client, db_session):
+        from sqlalchemy import text
+        from app.services import storage
+        from tests.test_api import _create_project_with_datasets, _run_mock_analysis
+
+        pid, x_id, y_id = await _create_project_with_datasets(auth_client)
+        job_id = await _run_mock_analysis(auth_client, pid, x_id, y_id)
+        storage.save_job_result(pid, job_id, _stored_results())
+        await db_session.execute(text("UPDATE jobs SET status = 'completed' WHERE id = :jid"), {"jid": job_id})
+        await db_session.commit()
+        return pid, job_id
+
+    @pytest.mark.asyncio
+    async def test_validate_on_new_data(self, auth_client, db_session):  # noqa: F811
+        pid, job_id = await self._job(auth_client, db_session)
+        x = b"feature\ts0\ts1\ts2\nf0\t5\t1\t1\nf1\t1\t5\t1\nf2\t1\t1\t5\n"
+        y = b"sample\tclass\ns0\tadenoma\ns1\tcancer\ns2\tcancer\n"
+        resp = await auth_client.post(
+            f"/api/analysis/{pid}/jobs/{job_id}/validate",
+            files={"x_file": ("X.tsv", x, "text/plain"), "y_file": ("y.tsv", y, "text/plain")},
+            data={"features_in_rows": "true"},
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["task"] == "multiclass"
+        assert body["predicted_labels"] == ["adenoma", "cancer", "control"]
+        assert body["evaluation"]["n_evaluated"] == 3
+        assert body["evaluation"]["confusion"] == [[1, 0, 0], [0, 1, 1], [0, 0, 0]]
+
+    @pytest.mark.asyncio
+    async def test_predict_api_returns_class_names(self, auth_client, db_session):  # noqa: F811
+        pid, job_id = await self._job(auth_client, db_session)
+        resp = await auth_client.post(f"/api/predict/{job_id}", json={
+            "features": {"f0": [5, 1], "f1": [1, 1], "f2": [1, 5]}, "sample_names": ["a", "b"],
+        })
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["predicted_labels"] == ["adenoma", "control"] and body["predicted_classes"] == [0, 2]
+        assert body["classes"] == CLASSES
+        assert "scores" not in body and "threshold" not in body
+
+    @pytest.mark.asyncio
+    async def test_csv_exports(self, auth_client, db_session):  # noqa: F811
+        import csv
+        import io
+
+        pid, job_id = await self._job(auth_client, db_session)
+
+        async def rows(section):
+            resp = await auth_client.get(f"/api/export/{pid}/jobs/{job_id}/csv", params={"section": section})
+            assert resp.status_code == 200, resp.text
+            return list(csv.reader(io.StringIO(resp.text)))
+
+        summary = await rows("multiclass_summary")
+        assert ["Strategy", "ovo"] in summary and ["Metric", "train", "test"] in summary
+        assert ["True class", *CLASSES, "Recall"] in summary
+        assert ["cancer", "0", "1", "1", "0.5"] in summary
+
+        models = await rows("multiclass_models")
+        assert models[0][:2] == ["Positive class", "Negative class"] and len(models) == 4
+        assert models[1][:2] == ["cancer", "adenoma"] and models[1][-1] == "f1 - f0"
+
+        predictions = await rows("multiclass_predictions")
+        assert predictions[0] == ["Sample", "Set", "Real Class", "Predicted Class", "Correct"]
+        assert ["b", "test", "cancer", "control", "False"] in predictions
+        assert ["c", "test", "", "cancer", ""] in predictions      # unlabelled sample
+
+        # sections of a two-class job do not exist here, and the other way round
+        resp = await auth_client.get(f"/api/export/{pid}/jobs/{job_id}/csv", params={"section": "best_model"})
+        assert resp.status_code == 404

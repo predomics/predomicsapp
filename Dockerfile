@@ -19,7 +19,7 @@
 # (commit, tag or branch), but only a commit or tag gives a reproducible image.
 # TODO: replace by release tags once both repositories are tagged.
 ARG GPREDOMICS_REF=f4e79de7ff8c6e3727353afc89da0c41f34b5eb8
-ARG GPREDOMICSPY_REF=bfb7264208ed6db6d4b4634719de9e59533be057
+ARG GPREDOMICSPY_REF=5e7e3a5ff423b429dab4dd9d8e76f1670f661e1b
 
 # =============================================================================
 # Stage 1: Build Vue.js frontend

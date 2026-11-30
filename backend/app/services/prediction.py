@@ -374,6 +374,224 @@ def predict_from_model(
     return out
 
 
+# ---------------------------------------------------------------------------
+# Multiclass models (port of gpredomics `multiclass.rs`)
+# ---------------------------------------------------------------------------
+
+def is_multiclass(results: dict) -> bool:
+    """True for the results of a multiclass job."""
+    return bool((results or {}).get("multiclass"))
+
+
+def multiclass_metrics(predicted, real, n_classes: int) -> dict:
+    """Metrics of predicted against true class codes, as ``compute_metrics`` in the engine.
+
+    Samples whose true class is not in ``0..n_classes`` (unlabelled) are ignored.
+    A class never predicted has precision 0, a class with no sample has recall 0.
+    """
+    confusion = [[0] * n_classes for _ in range(n_classes)]
+    for p, t in zip(predicted, real):
+        if t is None or p is None:
+            continue
+        t, p = int(t), int(p)
+        if 0 <= t < n_classes and 0 <= p < n_classes:
+            confusion[t][p] += 1
+    n = sum(sum(row) for row in confusion)
+    correct = sum(confusion[c][c] for c in range(n_classes))
+    recall, precision, f1 = [], [], []
+    for c in range(n_classes):
+        support = sum(confusion[c])
+        predicted_c = sum(confusion[t][c] for t in range(n_classes))
+        r = confusion[c][c] / support if support else 0.0
+        pr = confusion[c][c] / predicted_c if predicted_c else 0.0
+        f1.append(2 * r * pr / (r + pr) if r + pr > 0 else 0.0)
+        recall.append(r)
+        precision.append(pr)
+
+    def mean(values):
+        return sum(values) / len(values) if values else 0.0
+
+    return {
+        "accuracy": correct / n if n else 0.0,
+        "balanced_accuracy": mean(recall),
+        "macro_precision": mean(precision),
+        "macro_recall": mean(recall),
+        "macro_f1": mean(f1),
+        "recall": recall,
+        "precision": precision,
+        "confusion": confusion,
+        "n": n,
+    }
+
+
+def aggregate_margins(margins, pairs, n_classes: int, aggregation: str, priors=()) -> list[int]:
+    """One class per sample from the sub-models' standardised margins (engine ``aggregate``).
+
+    ``margins[s][i]`` is the margin of sub-model ``s`` for sample ``i`` (positive
+    favours its positive class); ``pairs[s]`` is its ``(positive, negative)``
+    classes, ``negative`` being None for one-vs-all. Ties go to the class with the
+    larger prior, then to the lower class index.
+    """
+    n_samples = len(margins[0]) if len(margins) else 0
+
+    def prior(c):
+        return priors[c] if c < len(priors) else 0.0
+
+    def best(candidates, score):
+        winner = candidates[0]
+        for c in candidates[1:]:
+            sc, sw = score(c), score(winner)
+            if sc > sw or (sc == sw and prior(c) > prior(winner)):
+                winner = c
+        return winner
+
+    everyone = list(range(n_classes))
+    out = []
+    for i in range(n_samples):
+        votes = [0] * n_classes
+        support = [0.0] * n_classes      # confidence of the votes each class received
+        signed = [0.0] * n_classes       # margins in favour minus margins against
+        for s, (pos, neg) in enumerate(pairs):
+            m = float(margins[s][i])
+            signed[pos] += m
+            if neg is not None:
+                signed[neg] -= m
+            if m >= 0.0:
+                votes[pos] += 1
+                support[pos] += m
+            elif neg is not None:
+                votes[neg] += 1
+                support[neg] += -m
+        if aggregation == "maximization":
+            out.append(best(everyone, lambda c: signed[c]))
+            continue
+        max_votes = max(votes) if votes else 0
+        # One-vs-all with no positive sub-model: no class claimed the sample.
+        candidates = everyone if max_votes == 0 else [c for c in everyone if votes[c] == max_votes]
+        if len(candidates) == 1:
+            out.append(candidates[0])
+        elif aggregation == "vote":
+            out.append(best(candidates, lambda c: 0.0))
+        elif max_votes == 0:
+            out.append(best(candidates, lambda c: signed[c]))
+        else:
+            out.append(best(candidates, lambda c: support[c]))
+    return out
+
+
+def _label_text(value) -> str:
+    """A label as written in a label file: 1.0 read from a numeric column is the class "1"."""
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def predict_multiclass(
+    results: dict,
+    x_data: pd.DataFrame,
+    y_labels: pd.Series | None = None,
+    features_in_rows: bool = True,
+) -> dict:
+    """Classify samples with the multiclass model of a completed job.
+
+    Every two-class sub-model scores the samples; the scores are turned into
+    standardised margins and combined by the job's aggregation rule, exactly as
+    the engine does.
+
+    ``y_labels``, if given, holds class names (as in the training label file)
+    indexed by sample name; labels that are not one of the model's classes are
+    counted in ``n_labels_unknown`` and left out of the evaluation.
+
+    Returns a dict with ``task`` ("multiclass"), ``classes``, ``sample_names``,
+    ``predicted_classes`` (codes), ``predicted_labels``, ``matched_features``,
+    ``missing_features``, ``n_samples`` and, with labels, ``evaluation``.
+    """
+    mc = results.get("multiclass") or {}
+    submodels = mc.get("submodels") or []
+    classes = [str(c) for c in mc.get("classes") or []]
+    if not submodels or not classes:
+        raise UnsupportedModelError("The job has no multiclass model to apply.")
+    feature_names = results.get("feature_names", [])
+    epsilon = float(results.get("epsilon") or DEFAULT_EPSILON)
+
+    if features_in_rows:
+        x_data = x_data.T
+    x_data = x_data.apply(pd.to_numeric, errors="coerce")
+    x_data.index = x_data.index.map(str)
+    x_data.columns = x_data.columns.map(str)
+
+    margins, pairs = [], []
+    matched_all: dict[str, None] = {}
+    missing_all: dict[str, None] = {}
+    for sub in submodels:
+        metrics = sub.get("metrics") or {}
+        features = sub.get("features") or {}
+        language = normalize_language(metrics.get("language"))
+        data_type = normalize_data_type(metrics.get("data_type", "raw"))
+        x, coefs, names, matched, missing = model_feature_matrix(x_data, feature_names, features)
+        matched_all.update(dict.fromkeys(matched))
+        missing_all.update(dict.fromkeys(missing))
+        means = stds = None
+        if data_type == "zscore":
+            stats = sub.get("zscore_stats") or {}
+            try:
+                means = np.array([float(stats[n][0]) for n in names])
+                stds = np.array([float(stats[n][1]) for n in names])
+            except (KeyError, IndexError, TypeError, ValueError):
+                means = stds = None  # score_matrix raises the explanatory error
+        clauses = sub.get("clauses") if language in OR_LANGUAGES else None
+        cols = clause_columns(clauses, sorted(int(i) for i in features)) if clauses else None
+        scores = score_matrix(x, coefs, language, data_type, epsilon, means, stds, clauses=cols)
+        sd = float(sub.get("margin_sd") or 0.0)
+        margins.append((scores - float(metrics.get("threshold", 0.0))) / (sd if sd > 0 else 1.0))
+        negative = sub.get("negative")
+        pairs.append((int(sub["positive"]), None if negative is None else int(negative)))
+    if not matched_all:
+        raise UnsupportedModelError(
+            "None of the model's features were found in the data — check the feature "
+            "names and the matrix orientation."
+        )
+
+    predicted = aggregate_margins(
+        margins, pairs, len(classes), str(mc.get("aggregation") or "vote_tie_break"),
+        [float(p) for p in mc.get("class_priors") or []],
+    )
+    sample_names = [str(s) for s in x_data.index]
+    out = {
+        "task": "multiclass",
+        "classes": classes,
+        "sample_names": sample_names,
+        "predicted_classes": predicted,
+        "predicted_labels": [classes[c] for c in predicted],
+        "matched_features": list(matched_all),
+        "missing_features": [n for n in missing_all if n not in matched_all],
+        "n_samples": len(sample_names),
+    }
+
+    if y_labels is not None:
+        y = y_labels.dropna().map(_label_text)
+        y.index = y.index.map(str)
+        y = y[~y.index.duplicated(keep="first")]
+        code = {name: i for i, name in enumerate(classes)}
+        pos = {name: i for i, name in enumerate(sample_names)}
+        common = [s for s in y.index if s in pos]
+        known = [s for s in common if y.loc[s] in code]
+        if common:
+            evaluation = multiclass_metrics(
+                [predicted[pos[s]] for s in known], [code[y.loc[s]] for s in known], len(classes),
+            )
+            evaluation = {k: ([round(v, 6) for v in val] if k in ("recall", "precision") else
+                              round(val, 6) if isinstance(val, float) else val)
+                          for k, val in evaluation.items()}
+            evaluation["n_evaluated"] = evaluation.pop("n")
+            evaluation["n_labels_unmatched"] = int(len(y) - len(common))
+            evaluation["n_labels_unknown"] = len(common) - len(known)
+            out["evaluation"] = evaluation
+            out["real_labels"] = [y.loc[s] if s in y.index else None for s in sample_names]
+
+    return out
+
+
 def parse_tsv(content: bytes) -> pd.DataFrame:
     """Parse a TSV file from bytes into a DataFrame."""
     return pd.read_csv(io.BytesIO(content), sep="\t", index_col=0)

@@ -45,7 +45,7 @@ async def _get_job_results(project_id: str, job_id: str, user: User, db: AsyncSe
 async def export_csv(
     project_id: str,
     job_id: str,
-    section: str = Query("best_model", description="Section to export: best_model, population, generation_tracking, jury_predictions"),
+    section: str = Query("best_model", description="Section to export: best_model, population, generation_tracking, jury_predictions, multiclass_summary, multiclass_models, multiclass_predictions"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -131,8 +131,68 @@ async def export_csv(
 
         filename = f"jury_predictions_{job_id[:8]}.csv"
 
+    elif section in ("multiclass_summary", "multiclass_models", "multiclass_predictions"):
+        mc = results.get("multiclass") or {}
+        if not mc:
+            raise HTTPException(status_code=404, detail="Not a multiclass job")
+        classes = mc.get("classes", [])
+        sets = [(name, mc.get(name)) for name in ("train", "test") if mc.get(name)]
+
+        if section == "multiclass_summary":
+            writer.writerow(["Classes", "; ".join(classes)])
+            writer.writerow(["Strategy", mc.get("strategy", "")])
+            writer.writerow(["Aggregation", mc.get("aggregation", "")])
+            writer.writerow(["Features", mc.get("k", "")])
+            writer.writerow(["Test samples", mc.get("test_source") or "none"])
+            writer.writerow([])
+            writer.writerow(["Metric"] + [name for name, _ in sets])
+            for key in ("n", "accuracy", "balanced_accuracy", "macro_precision", "macro_recall",
+                        "macro_f1", "mean_submodel_auc"):
+                writer.writerow([key] + [m.get(key, "") for _, m in sets])
+            for name, m in sets:
+                writer.writerow([])
+                writer.writerow([f"Confusion matrix ({name}): true class in rows, predicted in columns"])
+                writer.writerow(["True class"] + classes + ["Recall"])
+                for c, row in enumerate(m.get("confusion", [])):
+                    writer.writerow([classes[c]] + row + [m["recall"][c]])
+                writer.writerow(["Precision"] + m.get("precision", []))
+            filename = f"multiclass_summary_{job_id[:8]}.csv"
+
+        elif section == "multiclass_models":
+            writer.writerow(["Positive class", "Negative class", "Language", "Data Type", "k", "Threshold",
+                             "Margin SD", "Train AUC", "Train Accuracy", "Test AUC", "Test Accuracy",
+                             "Features", "Formula"])
+            for sub in mc.get("submodels", []):
+                m = sub.get("metrics", {})
+                named = sub.get("named_features", {})
+                writer.writerow([
+                    sub.get("positive_label", ""),
+                    sub.get("negative_label") if sub.get("negative_label") is not None else "(all other classes)",
+                    m.get("language", ""), m.get("data_type", ""), m.get("k", ""), m.get("threshold", ""),
+                    sub.get("margin_sd", ""), sub.get("train_auc", ""), sub.get("train_accuracy", ""),
+                    sub.get("test_auc", ""), sub.get("test_accuracy", ""),
+                    "; ".join(f"{name}={coef}" for name, coef in sorted(named.items())),
+                    format_model_formula(sub, feature_names),
+                ])
+            filename = f"multiclass_models_{job_id[:8]}.csv"
+
+        else:
+            writer.writerow(["Sample", "Set", "Real Class", "Predicted Class", "Correct"])
+            for name in ("train", "test"):
+                for p in (mc.get("predictions") or {}).get(name, []):
+                    writer.writerow([
+                        p.get("name", ""), name,
+                        p.get("real_label") if p.get("real_label") is not None else "",
+                        p.get("predicted_label", ""),
+                        "" if p.get("correct") is None else p.get("correct"),
+                    ])
+            filename = f"multiclass_predictions_{job_id[:8]}.csv"
+
     else:
-        raise HTTPException(status_code=400, detail=f"Unknown section: {section}. Use: best_model, population, generation_tracking, jury_predictions")
+        raise HTTPException(status_code=400, detail=(
+            f"Unknown section: {section}. Use: best_model, population, generation_tracking, "
+            "jury_predictions, multiclass_summary, multiclass_models, multiclass_predictions"
+        ))
 
     buf.seek(0)
     return StreamingResponse(

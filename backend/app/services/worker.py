@@ -597,6 +597,14 @@ def _run_multiclass_worker(param_path: str, param_yaml: dict, results_path: str)
         if test is not None:
             entry["test_auc"] = test["submodel_auc"][i]
             entry["test_accuracy"] = test["submodel_accuracy"][i]
+        # A z-score model is applied with the statistics of its own two-class
+        # training samples; kept so the model can classify new samples later.
+        means, stds = sub.get("feature_means") or {}, sub.get("feature_stds") or {}
+        if means:
+            entry["zscore_stats"] = {
+                feature_names[int(f)]: [means[f], stds.get(f, 1.0)]
+                for f in means if int(f) < len(feature_names)
+            }
         submodels.append(entry)
     if not submodels:
         print(f"[error] {NO_MODEL_MESSAGE}", flush=True)
@@ -630,6 +638,7 @@ def _run_multiclass_worker(param_path: str, param_yaml: dict, results_path: str)
         "epsilon": _model_epsilon(param_yaml),
         "multiclass": {
             "classes": classes,
+            "class_priors": list(experiment.class_priors()),
             "strategy": experiment.strategy(),
             "aggregation": experiment.aggregation(),
             "k": len(used),
