@@ -24,7 +24,7 @@ ARG GPREDOMICSPY_REF=d963ec310be71afc7f9517084d6a348450160029
 # =============================================================================
 # Stage 1: Build Vue.js frontend
 # =============================================================================
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS frontend-builder
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS frontend-builder
 
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
