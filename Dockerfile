@@ -36,7 +36,7 @@ RUN npm run build
 # =============================================================================
 # Stage 2: Build gpredomicspy (Rust → Python native module)
 # =============================================================================
-FROM python:3.11-slim@sha256:61e01f72680f86a5279ad510818ab7b2ee9f049822589d4e34e33e044360356c AS rust-builder
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS rust-builder
 
 ENV PIP_DEFAULT_TIMEOUT=300 \
     PIP_RETRIES=10 \
@@ -96,7 +96,7 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 # =============================================================================
 # Stage 3: Runtime — Python backend + frontend + gpredomicspy wheel
 # =============================================================================
-FROM python:3.11-slim@sha256:61e01f72680f86a5279ad510818ab7b2ee9f049822589d4e34e33e044360356c AS runtime
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
 
 ENV PIP_DEFAULT_TIMEOUT=300 \
     PIP_RETRIES=10 \
