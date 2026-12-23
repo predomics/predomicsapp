@@ -286,7 +286,7 @@
     "scoreLegendPow2": "The score is the weighted sum of the terms; the weights are powers of 2, shown on each term.",
     "scoreLegendRatio": "The score is the sum of the positive terms divided by the sum of the negative terms. ε is a small constant that avoids dividing by zero.",
     "epsilonHint": "Small constant that avoids dividing by zero",
-    "dataTypeHintPrev": "Prevalence (⁰): a feature counts 1 when it is detected (value > 0) and 0 otherwise.",
+    "dataTypeHintPrev": "Prevalence (⁰): a feature counts 1 when it is detected (value above the threshold ε) and 0 otherwise.",
     "dataTypeHintLog": "ln(x): each feature enters with the natural logarithm of its value.",
     "dataTypeHintZscore": "Each feature enters with its standardized value (z-score).",
     "dataTypeHintRaw": "Each feature enters with its raw value.",

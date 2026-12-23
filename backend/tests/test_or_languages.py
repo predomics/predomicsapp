@@ -308,6 +308,15 @@ class TestModelFormula:
         assert format_model_formula(binary) == "A + B"
         assert format_model_formula({"language": "ternary"}) == ""
 
+    def test_pdf_formula_is_ascii_and_keeps_the_prevalence_mark(self):
+        from app.services.pdf_report import _pdf_formula
+
+        model = {"language": "ternary-or", "data_type": "prev", "threshold": 1.0,
+                 "named_clauses": [{"coef": 1, "features": ["A", "B"]}, {"coef": -1, "features": ["C"]}]}
+        text = _pdf_formula(model, [])
+        assert text == "(A^0 OR B^0) - C^0 >= 1"
+        assert text.isascii()
+
     def test_terms_order_follows_feature_index(self):
         model = {"features": {"10": -1, "2": 1}, "language": "ternary"}
         names = [f"f{i}" for i in range(11)]

@@ -210,9 +210,12 @@ def generate_pdf(
 
 
 def _pdf_formula(best: dict, feature_names: list) -> str:
-    """Model formula in plain ASCII: the standard PDF fonts lack the OR sign and superscripts."""
+    """Model formula in plain ASCII: the standard PDF fonts lack the OR sign and superscripts.
+
+    The prevalence mark of a feature is written ``^0``.
+    """
     formula = format_model_formula(best, feature_names, with_threshold=True)
-    return (formula.replace(" \u2228 ", " OR ").replace("\u2070", "")
+    return (formula.replace(" \u2228 ", " OR ").replace("\u2070", "^0")
             .replace("\u03b5", "eps").replace(" \u2265 ", " >= "))
 
 

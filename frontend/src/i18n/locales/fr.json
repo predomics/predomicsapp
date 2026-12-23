@@ -286,7 +286,7 @@
     "scoreLegendPow2": "Le score est la somme pondérée des termes ; les poids sont des puissances de 2, indiquées sur chaque terme.",
     "scoreLegendRatio": "Le score est la somme des termes positifs divisée par la somme des termes négatifs. ε est une petite constante qui évite la division par zéro.",
     "epsilonHint": "Petite constante qui évite la division par zéro",
-    "dataTypeHintPrev": "Prévalence (⁰) : une variable compte 1 quand elle est détectée (valeur > 0) et 0 sinon.",
+    "dataTypeHintPrev": "Prévalence (⁰) : une variable compte 1 quand elle est détectée (valeur au-dessus du seuil ε) et 0 sinon.",
     "dataTypeHintLog": "ln(x) : chaque variable entre avec le logarithme népérien de sa valeur.",
     "dataTypeHintZscore": "Chaque variable entre avec sa valeur standardisée (z-score).",
     "dataTypeHintRaw": "Chaque variable entre avec sa valeur brute.",

@@ -63,6 +63,42 @@ export function termsFromIndices(features, clauses, featureNames) {
     .map(([idx, coef]) => ({ key: String(idx), names: [nameOf(idx)], coef: Number(coef) || 0 }))
 }
 
+/**
+ * Rows of a features x samples matrix regrouped by term of the model.
+ *
+ * A clause takes, in each sample, the largest value among its features, so its
+ * rows are merged into one row holding that maximum; a single feature keeps its
+ * row. Terms come out in the order of their first row in the matrix; rows that
+ * belong to no term are dropped, and so are terms with no row.
+ *
+ * @param {string[]} rowNames - feature name of each row of `matrix`
+ * @param {number[][]} matrix - values, features in rows
+ * @param {Array} terms - from `termsFromIndices` or `modelTerms`
+ * @returns {Array} [{ name, names, coef, values }], `name` being "A ∨ B" for a clause
+ */
+export function termRows(rowNames, matrix, terms) {
+  const termOf = new Map()
+  for (const term of terms || []) for (const n of term.names) termOf.set(n, term)
+  const out = []
+  const done = new Map()
+  ;(rowNames || []).forEach((rowName, i) => {
+    const term = termOf.get(rowName)
+    if (!term) return
+    const row = matrix?.[i] || []
+    const entry = done.get(term)
+    if (!entry) {
+      const created = { name: rowName, names: [rowName], coef: term.coef, values: [...row] }
+      done.set(term, created)
+      out.push(created)
+      return
+    }
+    entry.names.push(rowName)
+    entry.name = entry.names.join(` ${OR_SIGN} `)
+    row.forEach((v, j) => { if (!(entry.values[j] >= v)) entry.values[j] = v })
+  })
+  return out
+}
+
 /** "A ∨ B" for a clause, "A" for a single feature. */
 export function termLabel(term, labelOf = n => n) {
   return term.names.map(labelOf).join(` ${OR_SIGN} `)

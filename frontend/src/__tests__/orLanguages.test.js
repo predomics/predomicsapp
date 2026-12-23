@@ -5,7 +5,8 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import i18n from '../i18n/index.js'
-import { modelTerms, termsFromIndices, termLabel, coefLabel, formatModelFormula, isOrLanguage } from '../utils/modelTerms'
+import { modelTerms, termsFromIndices, termLabel, termRows, coefLabel, formatModelFormula, isOrLanguage } from '../utils/modelTerms'
+import { useShapValues } from '../composables/useShapValues'
 import { PARAM_DEFS } from '../data/parameterDefs'
 import { validateForm } from '../utils/paramValidation'
 
@@ -211,5 +212,44 @@ describe('ModelFormula component (best model as a rule)', () => {
     expect(binary.find('.rule-side.negative').exists()).toBe(false)
     expect(binary.find('.rule-decision').exists()).toBe(false)
     expect(binary.find('.formula-text').text()).toBe('a⁰ + b⁰')
+  })
+})
+
+describe('contributions of an OR model', () => {
+  const names = ['a', 'b', 'c', 'd']
+  // features in rows, three samples
+  const barcode = {
+    feature_names: ['a', 'b', 'c', 'd'],
+    sample_names: ['s1', 's2', 's3'],
+    sample_classes: [0, 1, 1],
+    matrix: [[0.1, 0.0, 0.5], [0.4, 0.2, 0.0], [0.3, 0.3, 0.3], [0.0, 0.6, 0.1]],
+  }
+
+  it('merges the rows of a clause into their maximum', () => {
+    const terms = termsFromIndices({ 0: 1, 1: 1, 2: 1, 3: -1 }, [[0, 1], [2], [3]], names)
+    const rows = termRows(barcode.feature_names, barcode.matrix, terms)
+    expect(rows.map(r => r.name)).toEqual(['a ∨ b', 'c', 'd'])
+    expect(rows[0].values).toEqual([0.4, 0.2, 0.5])
+    expect(rows.map(r => r.coef)).toEqual([1, 1, -1])
+    // rows outside the model are dropped, a clause keeps the features that are present
+    const partial = termRows(['x', 'b', 'd'], [[9, 9, 9], [0.4, 0.2, 0.0], [0.0, 0.6, 0.1]], terms)
+    expect(partial.map(r => r.name)).toEqual(['b', 'd'])
+  })
+
+  it('makes the contributions of a sample add up to the model score', () => {
+    const model = { features: { 0: 1, 1: 1, 2: 1, 3: -1 }, clauses: [[0, 1], [2], [3]] }
+    const shap = useShapValues().computeShapMatrix(barcode, model, names)
+    expect(shap.featureNames).toEqual(['a ∨ b', 'c', 'd'])
+    const totals = barcode.sample_names.map((_, j) => shap.shapMatrix.reduce((sum, row) => sum + row[j], 0))
+    // max(a, b) + c - d
+    const expected = [0.4 + 0.3 - 0.0, 0.2 + 0.3 - 0.6, 0.5 + 0.3 - 0.1]
+    totals.forEach((v, j) => expect(v).toBeCloseTo(expected[j], 10))
+  })
+
+  it('leaves a classic model with one row per feature', () => {
+    const shap = useShapValues().computeShapMatrix(barcode, { features: { 0: 1, 3: -1 } }, names)
+    expect(shap.featureNames).toEqual(['a', 'd'])
+    expect(shap.shapMatrix).toEqual([[0.1, 0.0, 0.5], [-0.0, -0.6, -0.1]])
+    expect(shap.featureImportance.map(f => f.name)).toEqual(['d', 'a'])
   })
 })
