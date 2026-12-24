@@ -18,7 +18,7 @@
 # that this version of the app was built and tested against. Any git ref works
 # (commit, tag or branch), but only a commit or tag gives a reproducible image.
 # TODO: replace by release tags once both repositories are tagged.
-ARG GPREDOMICS_REF=03a2749e17eacc3a06597fb3eefe969b43d395c1
+ARG GPREDOMICS_REF=e8718a15dd3abc7665153ee854579ee8df21df74
 ARG GPREDOMICSPY_REF=631db794a7026eec8710c8c718356ce1ac100a13
 
 # =============================================================================

@@ -43,7 +43,7 @@ services:
       dockerfile: Dockerfile
       args:
         # Engine pin: leave unset to use the commits pinned in the Dockerfile.
-        - GPREDOMICS_REF=${GPREDOMICS_REF:-03a2749e17eacc3a06597fb3eefe969b43d395c1}
+        - GPREDOMICS_REF=${GPREDOMICS_REF:-e8718a15dd3abc7665153ee854579ee8df21df74}
         - GPREDOMICSPY_REF=${GPREDOMICSPY_REF:-631db794a7026eec8710c8c718356ce1ac100a13}
         - APP_VERSION=${APP_VERSION:-}
         - VCS_REF=${VCS_REF:-unknown}
