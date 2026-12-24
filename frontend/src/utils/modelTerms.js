@@ -99,6 +99,48 @@ export function termRows(rowNames, matrix, terms) {
   return out
 }
 
+/** 'raw', 'prevalence', 'log' or 'zscore' for a data type name or alias. */
+export function dataTypeFamily(dataType) {
+  const key = String(dataType || 'raw').trim().toLowerCase()
+  if (key === 'prev' || key === 'prevalence') return 'prevalence'
+  if (key === 'log') return 'log'
+  if (key === 'zscore' || key === 'z-score') return 'zscore'
+  return 'raw'
+}
+
+/**
+ * Values of a features x samples matrix as the model reads them.
+ *
+ * The engine scores a model on transformed values, by data type:
+ *   raw         the value itself
+ *   prevalence  1 when the value is above epsilon, else 0
+ *   log         ln(value / epsilon), 0 for an absent (zero) value
+ *   zscore      (value - mean) / std, with the training-set statistics of the feature
+ * A contribution computed on untransformed values is the model's only for `raw`.
+ * A z-score row whose statistics are not available is left untransformed.
+ *
+ * @param {string[]} rowNames - feature name of each row of `matrix`
+ * @param {number[][]} matrix - untransformed values, features in rows
+ * @param {Object} [scoring] - { dataType, epsilon, zscoreStats: { name: [mean, std] } }
+ */
+export function modelValues(rowNames, matrix, { dataType, epsilon, zscoreStats } = {}) {
+  const family = dataTypeFamily(dataType)
+  const eps = Number(epsilon) > 0 ? Number(epsilon) : 1e-5
+  const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0)
+  return (matrix || []).map((row, i) => {
+    const values = (row || []).map(num)
+    if (family === 'prevalence') return values.map(v => (v > eps ? 1 : 0))
+    if (family === 'log') return values.map(v => (v !== 0 ? Math.log(v / eps) : 0))
+    if (family === 'zscore') {
+      const stats = zscoreStats?.[rowNames?.[i]]
+      const mean = Number(stats?.[0]), std = Number(stats?.[1])
+      if (!Number.isFinite(mean) || !Number.isFinite(std) || std === 0) return values
+      return values.map(v => (v - mean) / std)
+    }
+    return values
+  })
+}
+
 /** "A ∨ B" for a clause, "A" for a single feature. */
 export function termLabel(term, labelOf = n => n) {
   return term.names.map(labelOf).join(` ${OR_SIGN} `)

@@ -631,7 +631,16 @@
     "copresenceTopHint": "Number of most prevalent features drawn in the charts (0 = all). Statistics and the pairs table always use all features.",
     "foldAll": "Fold all",
     "unfoldAll": "Unfold all",
-    "insightsAnnotationsPending": "Taxonomy of the features is still being fetched, so the biological insights are incomplete. Open this tab again in a minute or two."
+    "insightsAnnotationsPending": "Taxonomy of the features is still being fetched, so the biological insights are incomplete. Open this tab again in a minute or two.",
+    "chartHelp": {
+      "metrics": "Four measures of the best model, the same as in the table, each drawn from 0 (centre) to 1 (edge).\nA large, even shape: the model does well on all four. A dent shows the weak one, for instance a low specificity.",
+      "modelCoefficients": "The features of the best model and the coefficient of each.\nA bar to the right (positive coefficient): the feature raises the score, towards class 1. A bar to the left (negative): it lowers the score, towards class 0.\nThe line above the chart gives the language, the data type and the number of features k.",
+      "featureImportanceMDA": "How much the model loses when the values of one feature are shuffled between samples (mean decrease in accuracy).\nA long bar: the model relies on this feature. A bar near zero or negative: the feature brings little on its own.",
+      "coefficientDirection": "The same coefficients, grouped by sign: features that lower the score (negative), then features that raise it (positive).\nIt shows at a glance how the model is balanced between the two sides.",
+      "featureContributionWaterfall": "The coefficients added one after the other, from the largest to the smallest in absolute value. Each bar starts where the previous one ends.\nThe last bar, Total, is their sum: the score of a sample in which every term is worth 1.\nIn an OR language a bar is a clause, \"A ∨ B\".",
+      "perSampleContributions": "Rows: the features of the model (a clause \"A ∨ B\" in an OR language). Columns: the samples, grouped by class; a dotted line separates the classes. At most 200 samples are drawn.\nColour: the contribution of the feature to the score of the sample, that is coefficient × value as the model reads it (1 or 0 for a prevalence model, ln for a log model, z-score for a z-score model, the abundance otherwise). One colour raises the score, the other lowers it; a neutral cell contributes nothing.\nThe contributions of a column add up to the score of the sample, except for a ratio model, whose score is a quotient.\nA row that is strongly coloured in one class and pale in the other separates the two classes.",
+      "featureExplanations": "The same contributions (coefficient × value as the model reads it), in three views.\nBeeswarm: one line per feature, one dot per sample. Horizontal position: the contribution; colour: the value of the feature. Features are sorted by mean absolute contribution.\nForce plot: for one sample, the contribution of each feature and how they add up.\nDependence: for one feature, its value (horizontal) against its contribution (vertical), one dot per sample."
+    }
   },
   "meta": {
     "title": "Multi-Cohort Meta-Analysis",
@@ -676,7 +685,8 @@
     "loadFailed": "Could not load this content",
     "stillWorking": "Still working… large datasets can take a while.",
     "undo": "Undo",
-    "cancelled": "cancelled"
+    "cancelled": "cancelled",
+    "explainChart": "Explain this chart"
   },
   "data": {
     "features": "Features",
@@ -2155,7 +2165,9 @@
     "trainMetric": "Train {metric}",
     "topPheromone": "Top {n} features by pheromone",
     "predictedClass": "Predicted: {name}",
-    "actualClass": "Actual: {name}"
+    "actualClass": "Actual: {name}",
+    "samplesGroupedByClass": "Samples, grouped by class",
+    "modelFeatures": "Model features"
   },
   "notify": {
     "jobCompletedTitle": "Job completed",

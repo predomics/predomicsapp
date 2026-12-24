@@ -631,7 +631,16 @@
     "copresenceTopHint": "Nombre de variables les plus prévalentes affichées dans les graphiques (0 = toutes). Les statistiques et le tableau des paires utilisent toujours toutes les variables.",
     "foldAll": "Tout replier",
     "unfoldAll": "Tout déplier",
-    "insightsAnnotationsPending": "La taxonomie des variables est encore en cours de récupération : les insights biologiques sont incomplets. Rouvrez cet onglet dans une ou deux minutes."
+    "insightsAnnotationsPending": "La taxonomie des variables est encore en cours de récupération : les insights biologiques sont incomplets. Rouvrez cet onglet dans une ou deux minutes.",
+    "chartHelp": {
+      "metrics": "Quatre mesures du meilleur modèle, les mêmes que dans le tableau, tracées chacune de 0 (centre) à 1 (bord).\nUne forme large et régulière : le modèle est bon sur les quatre. Un creux montre la mesure faible, par exemple une spécificité basse.",
+      "modelCoefficients": "Les variables du meilleur modèle et le coefficient de chacune.\nUne barre vers la droite (coefficient positif) : la variable augmente le score, vers la classe 1. Une barre vers la gauche (négatif) : elle le diminue, vers la classe 0.\nLa ligne au-dessus du graphique donne le langage, le type de données et le nombre de variables k.",
+      "featureImportanceMDA": "Ce que le modèle perd quand les valeurs d'une variable sont mélangées entre les échantillons (diminution moyenne de l'exactitude).\nUne barre longue : le modèle s'appuie sur cette variable. Une barre proche de zéro ou négative : la variable apporte peu à elle seule.",
+      "coefficientDirection": "Les mêmes coefficients, regroupés par signe : les variables qui diminuent le score (négatif), puis celles qui l'augmentent (positif).\nOn voit d'un coup d'œil comment le modèle se répartit entre les deux côtés.",
+      "featureContributionWaterfall": "Les coefficients ajoutés l'un après l'autre, du plus grand au plus petit en valeur absolue. Chaque barre part de la fin de la précédente.\nLa dernière barre, Total, est leur somme : le score d'un échantillon où chaque terme vaut 1.\nDans un langage OR, une barre est une clause, « A ∨ B ».",
+      "perSampleContributions": "Lignes : les variables du modèle (une clause « A ∨ B » dans un langage OR). Colonnes : les échantillons, regroupés par classe ; un trait pointillé sépare les classes. Au plus 200 échantillons sont tracés.\nCouleur : la contribution de la variable au score de l'échantillon, c'est-à-dire coefficient × valeur telle que le modèle la lit (1 ou 0 pour un modèle en prévalence, ln pour un modèle log, z-score pour un modèle z-score, l'abondance sinon). Une couleur augmente le score, l'autre le diminue ; une case neutre ne contribue pas.\nLes contributions d'une colonne s'additionnent pour donner le score de l'échantillon, sauf pour un modèle ratio, dont le score est un quotient.\nUne ligne très colorée dans une classe et pâle dans l'autre sépare les deux classes.",
+      "featureExplanations": "Les mêmes contributions (coefficient × valeur telle que le modèle la lit), en trois vues.\nBeeswarm : une ligne par variable, un point par échantillon. Position horizontale : la contribution ; couleur : la valeur de la variable. Les variables sont triées par contribution absolue moyenne.\nForce plot : pour un échantillon, la contribution de chaque variable et leur cumul.\nDépendance : pour une variable, sa valeur (horizontale) en regard de sa contribution (verticale), un point par échantillon."
+    }
   },
   "meta": {
     "title": "Méta-Analyse Multi-Cohortes",
@@ -676,7 +685,8 @@
     "loadFailed": "Impossible de charger ce contenu",
     "stillWorking": "Toujours en cours… les grands jeux de données peuvent prendre du temps.",
     "undo": "Annuler",
-    "cancelled": "annulé"
+    "cancelled": "annulé",
+    "explainChart": "Expliquer ce graphique"
   },
   "data": {
     "features": "Variables",
@@ -2155,7 +2165,9 @@
     "trainMetric": "{metric} (entraînement)",
     "topPheromone": "Les {n} premières variables par phéromone",
     "predictedClass": "Prédit : {name}",
-    "actualClass": "Réel : {name}"
+    "actualClass": "Réel : {name}",
+    "samplesGroupedByClass": "Échantillons, regroupés par classe",
+    "modelFeatures": "Variables du modèle"
   },
   "notify": {
     "jobCompletedTitle": "Job terminé",

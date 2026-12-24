@@ -1,12 +1,14 @@
 /**
  * Compute SHAP-like feature contribution values for model interpretability.
  *
- * SHAP value for feature i, sample j = x_value[i][j] * coefficient[i]
+ * SHAP value for feature i, sample j = x_value[i][j] * coefficient[i], where
+ * x_value is the value as the model reads it (see `modelValues`: presence for a
+ * prevalence model, ln for a log model, z-score for a z-score model).
  * For a model of an OR language the unit is the clause: its value is the largest
  * value among its features, and the clause is named "A ∨ B".
  * This gives per-sample, per-feature contribution to the prediction score.
  */
-import { termRows, termsFromIndices } from '../utils/modelTerms'
+import { modelValues, termRows, termsFromIndices } from '../utils/modelTerms'
 
 export function useShapValues() {
   /**
@@ -17,15 +19,16 @@ export function useShapValues() {
    * @param {Object} bestIndividual - from results.best_individual
    *   { features: { indexStr: coefficient }, ... }
    * @param {string[]} allFeatureNames - from results.feature_names (maps indices to names)
+   * @param {Object} [scoring] - { dataType, epsilon, zscoreStats } of the model; untransformed values without it
    * @returns {Object} { shapMatrix, featureNames, sampleNames, sampleClasses, featureValues, featureImportance }
    */
-  function computeShapMatrix(barcodeData, bestIndividual, allFeatureNames) {
+  function computeShapMatrix(barcodeData, bestIndividual, allFeatureNames, scoring) {
     const { matrix, feature_names: barcodeFeatures, sample_names: sampleNames, sample_classes: sampleClasses } = barcodeData
 
     // One row per term of the model: a feature, or for the OR languages a clause,
     // whose value in a sample is the largest value among its features.
     const terms = termsFromIndices(bestIndividual.features, bestIndividual.clauses, allFeatureNames)
-    const rows = termRows(barcodeFeatures, matrix, terms)
+    const rows = termRows(barcodeFeatures, modelValues(barcodeFeatures, matrix, scoring), terms)
 
     // shapMatrix[i][j] = value of term i for sample j * coefficient of term i
     const featureNames = rows.map(r => r.name)

@@ -12,6 +12,7 @@
         <span class="collapsible-chevron" aria-hidden="true"></span>
         <span :id="titleId" class="collapsible-title"><slot name="title" /></span>
       </button>
+      <ChartHelp v-if="$slots.help"><slot name="help" /></ChartHelp>
     </h3>
     <div v-show="isOpen" :id="bodyId" ref="bodyEl" class="collapsible-body">
       <slot />
@@ -27,11 +28,13 @@
  * reading keeps the page short. The open/closed state is remembered per section
  * (`sid`) across visits. The content stays mounted while folded (charts keep
  * their state); when it is unfolded, the charts inside are resized to the width
- * they now have.
+ * they now have. A `help` slot adds a "?" beside the title that explains the
+ * section's chart.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { isSectionOpen, setSectionOpen, registerSection, unregisterSection } from '../composables/useSections'
 import { loadPlotlyLib } from '../utils/plotly'
+import ChartHelp from './ChartHelp.vue'
 
 const props = defineProps({
   /** Stable identifier, e.g. "population.table": the remembered state is stored under it. */
@@ -67,6 +70,9 @@ onBeforeUnmount(() => unregisterSection(props.sid))
 
 <style scoped>
 .collapsible-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0 0 0.75rem;
   font-size: inherit;
 }
@@ -75,7 +81,8 @@ onBeforeUnmount(() => unregisterSection(props.sid))
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 0;
   border: none;
   background: none;

@@ -5,8 +5,10 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import i18n from '../i18n/index.js'
-import { modelTerms, termsFromIndices, termLabel, termRows, coefLabel, formatModelFormula, isOrLanguage } from '../utils/modelTerms'
+import { modelTerms, modelValues, termsFromIndices, termLabel, termRows, coefLabel, formatModelFormula, isOrLanguage } from '../utils/modelTerms'
 import { useShapValues } from '../composables/useShapValues'
+import ChartHelp from '../components/ChartHelp.vue'
+import CollapsibleSection from '../components/CollapsibleSection.vue'
 import { PARAM_DEFS } from '../data/parameterDefs'
 import { validateForm } from '../utils/paramValidation'
 
@@ -251,5 +253,65 @@ describe('contributions of an OR model', () => {
     expect(shap.featureNames).toEqual(['a', 'd'])
     expect(shap.shapMatrix).toEqual([[0.1, 0.0, 0.5], [-0.0, -0.6, -0.1]])
     expect(shap.featureImportance.map(f => f.name)).toEqual(['d', 'a'])
+  })
+})
+
+describe('contributions follow the data type of the model', () => {
+  const names = ['A', 'B']
+  const matrix = [[0, 0.002, 0.5], [0.00001, 0, 0.1]]
+
+  it('reads a prevalence model as present or absent', () => {
+    expect(modelValues(names, matrix, { dataType: 'prev', epsilon: 1e-5 })).toEqual([[0, 1, 1], [0, 0, 1]])
+  })
+
+  it('reads a log model as ln(value / epsilon), zero staying zero', () => {
+    const [a] = modelValues(names, matrix, { dataType: 'log', epsilon: 1e-5 })
+    expect(a[0]).toBe(0)
+    expect(a[1]).toBeCloseTo(Math.log(0.002 / 1e-5), 10)
+  })
+
+  it('standardises a z-score model with the training statistics, and leaves a feature without them', () => {
+    const out = modelValues(names, matrix, { dataType: 'zscore', zscoreStats: { A: [0.5, 0.25] } })
+    expect(out[0]).toEqual([-2, (0.002 - 0.5) / 0.25, 0])
+    expect(out[1]).toEqual(matrix[1])
+  })
+
+  it('leaves a raw model untouched and turns missing values into zero', () => {
+    expect(modelValues(names, [[null, 0.3], [NaN, 1]], { dataType: 'raw' })).toEqual([[0, 0.3], [0, 1]])
+    expect(modelValues(names, matrix)).toEqual(matrix)
+  })
+
+  it('makes the contributions of a prevalence model add up to its score', () => {
+    const barcode = { feature_names: names, matrix, sample_names: ['s1', 's2', 's3'], sample_classes: [0, 0, 1] }
+    const model = { features: { 0: 1, 1: -1 }, data_type: 'Prevalence' }
+    const shap = useShapValues().computeShapMatrix(barcode, model, names, { dataType: model.data_type, epsilon: 1e-5 })
+    const totals = barcode.sample_names.map((_, j) => shap.shapMatrix.reduce((sum, row) => sum + row[j], 0))
+    expect(totals).toEqual([0, 1, 0])
+  })
+})
+
+describe('chart help', () => {
+  it('opens on a click on "?" and closes on Escape', async () => {
+    const wrapper = mount(ChartHelp, { global: { plugins: [i18n] }, slots: { default: 'What the chart shows' }, attachTo: document.body })
+    const button = wrapper.find('button')
+    const panel = wrapper.find('.chart-help-panel')
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(panel.isVisible()).toBe(false)
+    await button.trigger('click')
+    expect(button.attributes('aria-expanded')).toBe('true')
+    expect(panel.isVisible()).toBe(true)
+    expect(panel.text()).toBe('What the chart shows')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
+    expect(panel.isVisible()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('appears in a section only when the section has a help text', () => {
+    const options = { global: { plugins: [i18n, createPinia()] }, props: { sid: 'test.help' } }
+    const without = mount(CollapsibleSection, { ...options, slots: { title: 'Title' } })
+    const withHelp = mount(CollapsibleSection, { ...options, slots: { title: 'Title', help: 'Explained' } })
+    expect(without.find('.chart-help').exists()).toBe(false)
+    expect(withHelp.find('.chart-help-panel').text()).toBe('Explained')
   })
 })

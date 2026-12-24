@@ -13,7 +13,7 @@
       <div class="best-model-layout">
         <!-- Left column: metrics + radar -->
         <div class="metrics-col">
-          <h3>{{ $t('results.metrics') }}</h3>
+          <h3 style="display: flex; align-items: center; gap: 0.5rem;">{{ $t('results.metrics') }} <ChartHelp align="left">{{ $t('results.chartHelp.metrics') }}</ChartHelp></h3>
           <table class="metrics-table">
             <tr v-for="(val, key) in bestMetrics" :key="key">
               <td class="metric-name">{{ key }}</td>
@@ -24,7 +24,7 @@
         </div>
         <!-- Right column: coefficients bar chart -->
         <div class="coefficients-col">
-          <h3>{{ $t('results.modelCoefficients') }}</h3>
+          <h3 style="display: flex; align-items: center; gap: 0.5rem;">{{ $t('results.modelCoefficients') }} <ChartHelp align="left">{{ $t('results.chartHelp.modelCoefficients') }}</ChartHelp></h3>
           <p v-if="coefficientsSummary" id="coefficients-summary" class="chart-summary">{{ coefficientsSummary }}</p>
           <div ref="coefficientsChartEl" class="plotly-chart" role="img" :aria-label="$t('results.modelCoefficients')" aria-describedby="coefficients-summary"></div>
         </div>
@@ -34,6 +34,7 @@
     <!-- Feature importance -->
     <CollapsibleSection class="section" v-if="importanceData && importanceData.length > 0" sid="bestmodel.featureImportanceMDA">
       <template #title>{{ $t('results.featureImportanceMDA') }}</template>
+      <template #help>{{ $t('results.chartHelp.featureImportanceMDA') }}</template>
       <div ref="importanceChartEl" class="plotly-chart"></div>
     </CollapsibleSection>
     <p v-else-if="detail.best_individual" class="info-text">
@@ -43,18 +44,21 @@
     <!-- Coefficient direction chart -->
     <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.coefficientDirection">
       <template #title>{{ $t('results.coefficientDirection') }}</template>
+      <template #help>{{ $t('results.chartHelp.coefficientDirection') }}</template>
       <div ref="directionChartEl" class="plotly-chart"></div>
     </CollapsibleSection>
 
     <!-- Feature contribution waterfall -->
     <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.featureContributionWaterfall">
       <template #title>{{ $t('results.featureContributionWaterfall') }}</template>
+      <template #help>{{ $t('results.chartHelp.featureContributionWaterfall') }}</template>
       <div ref="waterfallChartEl" class="plotly-chart"></div>
     </CollapsibleSection>
 
     <!-- Per-sample contribution heatmap -->
     <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.perSampleContributions">
       <template #title>{{ $t('results.perSampleContributions') }}</template>
+      <template #help>{{ $t('results.chartHelp.perSampleContributions') }}</template>
       <button v-if="!contributionData && !contributionLoading" class="btn-sm btn-outline" @click="loadContributionHeatmap">
         {{ $t('results.computeContributions') }}
       </button>
@@ -65,6 +69,7 @@
     <!-- SHAP-style Feature Explanations -->
     <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.featureExplanations">
       <template #title>{{ $t('results.featureExplanations') }}</template>
+      <template #help>{{ $t('results.chartHelp.featureExplanations') }}</template>
       <p class="info-text">{{ $t('results.shapDescription') }}</p>
       <button v-if="!shapData && !shapLoading" class="btn-sm btn-outline" @click="loadShapData">
         {{ $t('results.computeExplanations') }}
@@ -144,6 +149,7 @@
 
 <script setup>
 import CollapsibleSection from '../../CollapsibleSection.vue'
+import ChartHelp from '../../ChartHelp.vue'
 import { shortFeatureName as shortName } from '../../../utils/chartLabels'
 /**
  * "bestmodel" sub-tab of the Results view. Markup only: state and chart rendering

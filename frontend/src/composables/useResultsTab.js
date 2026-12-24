@@ -25,7 +25,7 @@ import { useModelBasket } from '../composables/useModelBasket'
 import { useToast } from '../composables/useToast'
 import { useConfirm } from '../composables/useConfirm'
 import { apiError, ignoreError } from '../utils/apiError'
-import { OR_SIGN, termRows, termsFromIndices } from '../utils/modelTerms'
+import { OR_SIGN, modelValues, termRows, termsFromIndices } from '../utils/modelTerms'
 import { LONG_TIMEOUT_MS } from '../utils/http'
 import { statusLabel, statusGlyph, isLive, normalizeJobs } from '../utils/jobStatus'
 
@@ -1127,6 +1127,15 @@ export function createResultsState() {
     }), { responsive: true, displayModeBar: false })
   }
 
+  /** What the engine needs to read a feature value as the best model does. */
+  function bestModelScoring() {
+    return {
+      dataType: detail.value?.best_individual?.data_type,
+      epsilon: fullResults.value?.epsilon ?? detail.value?.epsilon,
+      zscoreStats: fullResults.value?.zscore_stats ?? detail.value?.zscore_stats,
+    }
+  }
+
   async function loadContributionHeatmap() {
     if (!detail.value?.best_individual) return
     contributionLoading.value = true
@@ -1137,14 +1146,20 @@ export function createResultsState() {
       const { data } = await api.dataExplore.barcode(pid, {
         params: { features: featureNames.join(','), max_samples: 200 }
       })
-      // Contribution of a term = its coefficient x its value; the value of a clause
-      // (OR languages) is the largest value among its features.
+      // Contribution of a term = its coefficient x its value as the model reads it
+      // (presence for a prevalence model, ln for a log model...); the value of a
+      // clause (OR languages) is the largest value among its features.
       const terms = termsFromIndices(b.features, b.clauses, detail.value.feature_names || fullResults.value?.feature_names || [])
-      const rows = termRows(data.feature_names || [], data.matrix || [], terms)
+      const values = modelValues(data.feature_names || [], data.matrix || [], bestModelScoring())
+      const rows = termRows(data.feature_names || [], values, terms)
       const features = rows.map(r => r.name)
       const samples = data.sample_names || []
       const matrix = rows.map(r => r.values.map(val => val * r.coef))
-      contributionData.value = { features, samples, matrix }
+      contributionData.value = {
+        features, samples, matrix,
+        sampleClasses: data.sample_classes || [],
+        classBoundaries: data.class_boundaries || [],
+      }
       await nextTick()
       renderContributionHeatmap()
     } catch (e) {
@@ -1158,7 +1173,19 @@ export function createResultsState() {
     await nextTick()
     if (!contributionHeatmapEl.value || !contributionData.value) return
     const c = chartColors()
-    const { features, samples, matrix } = contributionData.value
+    const { features, samples, matrix, sampleClasses = [], classBoundaries = [] } = contributionData.value
+    // Samples come sorted by class: a line marks where one class ends, and each
+    // group carries the name of its class above the map.
+    const edges = [0, ...classBoundaries, samples.length]
+    const shapes = classBoundaries.map(bnd => ({
+      type: 'line', xref: 'x', yref: 'paper', x0: bnd - 0.5, x1: bnd - 0.5, y0: 0, y1: 1,
+      line: { color: c.text, width: 1.5, dash: 'dot' },
+    }))
+    const annotations = sampleClasses.length ? edges.slice(0, -1).map((start, g) => ({
+      text: classNameFor(sampleClasses[start]),
+      xref: 'x', yref: 'paper', x: (start + edges[g + 1] - 1) / 2, y: 1, yanchor: 'bottom',
+      showarrow: false, font: { color: c.text, size: 12 },
+    })).filter((a, g) => edges[g + 1] > edges[g]) : []
     Plotly.newPlot(contributionHeatmapEl.value, [{
       type: 'heatmap',
       z: matrix,
@@ -1167,12 +1194,18 @@ export function createResultsState() {
       y: features.map(f => featureLabel(f)),
       colorscale: c.diverging,
       zmid: 0,
+      colorbar: { title: { text: ct('Contribution'), side: 'right' }, thickness: 12 },
       hovertemplate: `${ct('Sample')}: %{x}<br>${ct('Feature')}: %{y}<br>${ct('Contribution')}: %{z:.4f}<extra></extra>`,
     }], chartLayout({
-      xaxis: { color: c.text, showticklabels: samples.length <= 100, tickangle: -90, tickfont: { size: 10 } },
-      yaxis: { automargin: true, color: c.text },
-      height: Math.max(300, features.length * 25 + 100),
-      margin: { t: 10, b: 80, l: 180, r: 20 },
+      xaxis: {
+        title: { text: ct('Samples, grouped by class'), font: { color: c.text } },
+        color: c.text, showticklabels: samples.length <= 100, tickangle: -90, tickfont: { size: 10 },
+      },
+      yaxis: { title: { text: ct('Model features'), font: { color: c.text } }, automargin: true, color: c.text },
+      height: Math.max(300, features.length * 25 + 130),
+      margin: { t: 30, b: 80, l: 180, r: 20 },
+      shapes,
+      annotations,
     }), { responsive: true, displayModeBar: false })
   }
 
@@ -1201,7 +1234,7 @@ export function createResultsState() {
         params: { features: fNames.join(','), max_samples: 500 }
       })
       const allFeatureNames = detail.value.feature_names || fullResults.value?.feature_names || []
-      shapData.value = computeShapMatrix(data, b, allFeatureNames)
+      shapData.value = computeShapMatrix(data, b, allFeatureNames, bestModelScoring())
       shapSampleIdx.value = 0
       shapFeatureIdx.value = shapData.value.featureImportance[0]?.index || 0
       await nextTick()
