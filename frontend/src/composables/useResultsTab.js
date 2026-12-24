@@ -1846,6 +1846,21 @@ export function createResultsState() {
     }), { responsive: true, displayModeBar: false })
   }
 
+  /**
+   * Which samples `jury.sample_predictions` describes: 'test' when the job had a
+   * test set (the worker then stores the test predictions there), 'train' when
+   * they are the samples of the training vote matrix, null when it cannot be told.
+   */
+  function jurySampleSet() {
+    const jury = juryData.value
+    if (!jury?.sample_predictions?.length) return null
+    if (jury.sample_predictions_test?.length) return 'test'
+    const names = jury.vote_matrix?.sample_names
+    if (names && names.length === jury.sample_predictions.length &&
+        names.every((n, i) => n === jury.sample_predictions[i].name)) return 'train'
+    return null
+  }
+
   async function renderJuryConcordance() {
     await nextTick()
     if (!juryConcordanceEl.value || !juryData.value?.sample_predictions) return
@@ -1867,17 +1882,18 @@ export function createResultsState() {
       }
     }
 
-    // Also count from confusion matrix abstain if no rejected in predictions
-    const cm = juryData.value.confusion_train
+    // The per-sample predictions carry no rejection in some results; the counts
+    // then come from the confusion matrix of the SAME set of samples, never from
+    // the other one.
+    const sampleSet = jurySampleSet()
+    const cm = sampleSet === 'test' ? juryData.value.confusion_test
+      : sampleSet === 'train' ? juryData.value.confusion_train : null
     if (cm && tally[1].rejected === 0 && tally[0].rejected === 0 && (cm.abstain_1 > 0 || cm.abstain_0 > 0)) {
-      tally[1].rejected = cm.abstain_1 || 0
-      tally[0].rejected = cm.abstain_0 || 0
-      // Adjust correct/error counts from confusion matrix
-      tally[1].correct = cm.tp
-      tally[1].error = cm.fn
-      tally[0].correct = cm.tn
-      tally[0].error = cm.fp
+      tally[1] = { correct: cm.tp || 0, error: cm.fn || 0, rejected: cm.abstain_1 || 0 }
+      tally[0] = { correct: cm.tn || 0, error: cm.fp || 0, rejected: cm.abstain_0 || 0 }
     }
+    const total = Object.values(tally).reduce((n, t) => n + t.correct + t.error + t.rejected, 0)
+    const setLabel = sampleSet === 'test' ? ct('Test data') : sampleSet === 'train' ? ct('Training data') : ''
 
     const classes = Object.keys(tally).sort()
     const xLabels = classes.map(cl => classNameFor(cl))
@@ -1904,9 +1920,14 @@ export function createResultsState() {
       barmode: 'stack',
       yaxis: { title: { text: ct('Samples'), font: { color: c.text } }, gridcolor: c.grid, color: c.text },
       xaxis: { color: c.text },
-      height: 200,
+      height: 220,
       legend: { orientation: 'h', y: 1.2, font: { color: c.text } },
-      margin: { t: 30, b: 40, l: 50, r: 10 },
+      margin: { t: 30, b: 55, l: 50, r: 10 },
+      annotations: setLabel ? [{
+        text: `${setLabel} (n=${total})`,
+        xref: 'paper', yref: 'paper', x: 1, y: -0.32, xanchor: 'right', yanchor: 'bottom',
+        showarrow: false, font: { color: c.text, size: 11 },
+      }] : [],
     }), { responsive: true, displayModeBar: false })
   }
 
@@ -2057,27 +2078,42 @@ export function createResultsState() {
     const c = chartColors()
     const vm = juryData.value.vote_matrix
 
-    // Sort samples: group by real class, then by consistency (misclassified first)
-    const preds = juryData.value.sample_predictions || []
-    const indices = vm.sample_names.map((_, i) => i)
-    indices.sort((a, b) => {
-      const pa = preds[a], pb = preds[b]
-      if (!pa || !pb) return 0
-      if (pa.real !== pb.real) return pa.real - pb.real
-      if (pa.correct !== pb.correct) return pa.correct ? 1 : -1
-      return pa.consistency - pb.consistency
+    // One entry per row of the matrix (training samples): real class, whether the
+    // jury is right, and how much the experts agree. The jury's own prediction is
+    // used when the stored predictions are those of these samples; when they are
+    // the test predictions, the plain majority of the row stands in.
+    const predOf = new Map(jurySampleSet() === 'train' ? juryData.value.sample_predictions.map(p => [p.name, p]) : [])
+    const rows = vm.sample_names.map((name, i) => {
+      const votes = vm.votes[i] || []
+      const counts = [0, 0, 0]
+      for (const v of votes) counts[v === 0 || v === 1 ? v : 2]++
+      const pred = predOf.get(name)
+      const real = pred ? pred.real : vm.real_classes?.[i]
+      const majority = counts[0] === counts[1] ? null : (counts[1] > counts[0] ? 1 : 0)
+      return {
+        i,
+        real: real ?? 0,
+        correct: pred ? !!pred.correct : majority === real,
+        consistency: votes.length ? Math.max(...counts) / votes.length : 0,
+      }
     })
+    // grouped by real class, misclassified first, then the least agreed upon
+    rows.sort((a, b) => a.real - b.real || Number(a.correct) - Number(b.correct) || a.consistency - b.consistency)
 
-    const sortedNames = indices.map(i => vm.sample_names[i])
-    const sortedVotes = indices.map(i => vm.votes[i])
+    const sortedNames = rows.map(r => vm.sample_names[r.i])
+    const sortedVotes = rows.map(r => (vm.votes[r.i] || []).map(v => (v === 0 || v === 1 ? v : 2)))
+    const hasAbstention = sortedVotes.some(row => row.includes(2))
+    const voteName = v => (v === 2 ? ct('Abstention') : classNameFor(v))
 
-    // Build annotations for class separators
-
-    // predomicspkg colorscale: 0=deepskyblue (class 0), 1=firebrick (class 1) with transparency
-    const colorscale = [
-      [0, c.class0Alpha],
-      [1, c.class1Alpha],
-    ]
+    // One colour per class, and a neutral one for an abstention when there is any.
+    const colorscale = hasAbstention
+      ? [[0, c.class0Alpha], [1 / 3, c.class0Alpha], [1 / 3, c.class1Alpha], [2 / 3, c.class1Alpha], [2 / 3, c.grid], [1, c.grid]]
+      : [[0, c.class0Alpha], [1, c.class1Alpha]]
+    const zmax = hasAbstention ? 2 : 1
+    const tickvals = hasAbstention ? [1 / 3, 1, 5 / 3] : [0, 1]
+    const ticktext = (hasAbstention ? [0, 1, 2] : [0, 1]).map(voteName)
+    // a line where the real class changes
+    const separators = rows.map((r, k) => (k > 0 && r.real !== rows[k - 1].real ? k : -1)).filter(k => k > 0)
 
     // Expert labels: include AUC if available
     const expertLabels = vm.expert_aucs
@@ -2090,13 +2126,14 @@ export function createResultsState() {
       x: expertLabels,
       y: sortedNames,
       colorscale,
-      zmin: 0, zmax: 1,
+      zmin: 0, zmax,
       showscale: true,
       colorbar: {
-        tickvals: [0, 1], ticktext: [classNameFor(0), classNameFor(1)],
+        tickvals, ticktext,
         tickfont: { color: c.text, size: 10 }, len: 0.4, thickness: 10,
       },
-      hovertemplate: `${ct('Sample')}: %{y}<br>${ct('Expert')}: %{x}<br>${ct('Vote')}: %{z}<extra></extra>`,
+      text: sortedVotes.map(row => row.map(voteName)),
+      hovertemplate: `${ct('Sample')}: %{y}<br>${ct('Expert')}: %{x}<br>${ct('Vote')}: %{text}<extra></extra>`,
       xgap: 0.5,
       ygap: 0.5,
     }], chartLayout({
@@ -2107,12 +2144,17 @@ export function createResultsState() {
         showticklabels: vm.n_experts <= 50,
       },
       yaxis: {
+        title: { text: ct('Training samples, grouped by class'), font: { color: c.text, size: 11 } },
         color: c.text,
         automargin: true,
         tickfont: { size: 10 },
       },
       height: Math.max(300, sortedNames.length * 14 + 100),
       margin: { t: 20, b: 50, l: 120, r: 60 },
+      shapes: separators.map(k => ({
+        type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: k - 0.5, y1: k - 0.5,
+        line: { color: c.text, width: 1.5, dash: 'dot' },
+      })),
     }), { responsive: true, displayModeBar: false })
   }
 
