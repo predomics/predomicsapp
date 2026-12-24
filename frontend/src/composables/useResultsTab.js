@@ -25,6 +25,7 @@ import { useModelBasket } from '../composables/useModelBasket'
 import { useToast } from '../composables/useToast'
 import { useConfirm } from '../composables/useConfirm'
 import { apiError, ignoreError } from '../utils/apiError'
+import { OR_SIGN, termRows, termsFromIndices } from '../utils/modelTerms'
 import { LONG_TIMEOUT_MS } from '../utils/http'
 import { statusLabel, statusGlyph, isLive, normalizeJobs } from '../utils/jobStatus'
 
@@ -760,6 +761,11 @@ export function createResultsState() {
   }
 
   function featureLabel(name) {
+    // a clause "A ∨ B" (OR languages) is labelled feature by feature
+    const sep = ` ${OR_SIGN} `
+    if (typeof name === 'string' && name.includes(sep)) {
+      return name.split(sep).map(n => _featureLabel(n, mspAnnotations.value)).join(sep)
+    }
     return _featureLabel(name, mspAnnotations.value)
   }
 
@@ -1095,9 +1101,10 @@ export function createResultsState() {
     if (!waterfallChartEl.value || !detail.value?.best_individual) return
     const c = chartColors()
     const b = detail.value.best_individual
-    const entries = Object.entries(b.features).map(([idx, coef]) => ({
-      name: featureLabel(featureName(parseInt(idx))),
-      coef: parseFloat(coef),
+    // one bar per term: a feature, or a clause "A ∨ B" for the OR languages
+    const entries = termsFromIndices(b.features, b.clauses, detail.value.feature_names || fullResults.value?.feature_names || []).map(term => ({
+      name: featureLabel(term.names.join(` ${OR_SIGN} `)),
+      coef: term.coef,
     }))
     entries.sort((a, bb) => Math.abs(bb.coef) - Math.abs(a.coef))
 
@@ -1130,16 +1137,13 @@ export function createResultsState() {
       const { data } = await api.dataExplore.barcode(pid, {
         params: { features: featureNames.join(','), max_samples: 200 }
       })
-      // Compute contribution matrix: coefficient × feature_value
-      const coeffMap = {}
-      for (const [idx, coef] of Object.entries(b.features)) {
-        coeffMap[featureName(parseInt(idx))] = parseFloat(coef)
-      }
-      const features = data.features || []
+      // Contribution of a term = its coefficient x its value; the value of a clause
+      // (OR languages) is the largest value among its features.
+      const terms = termsFromIndices(b.features, b.clauses, detail.value.feature_names || fullResults.value?.feature_names || [])
+      const rows = termRows(data.feature_names || [], data.matrix || [], terms)
+      const features = rows.map(r => r.name)
       const samples = data.sample_names || []
-      const matrix = (data.matrix || []).map((row, fi) =>
-        row.map(val => val * (coeffMap[features[fi]] || 0))
-      )
+      const matrix = rows.map(r => r.values.map(val => val * r.coef))
       contributionData.value = { features, samples, matrix }
       await nextTick()
       renderContributionHeatmap()
