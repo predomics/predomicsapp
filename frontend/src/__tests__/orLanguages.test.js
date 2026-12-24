@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import i18n from '../i18n/index.js'
-import { modelTerms, modelValues, termsFromIndices, termLabel, termRows, coefLabel, formatModelFormula, isOrLanguage } from '../utils/modelTerms'
+import { modelTerms, modelValues, contributionBlocker, termsFromIndices, termLabel, termRows, coefLabel, formatModelFormula, isOrLanguage } from '../utils/modelTerms'
 import { useShapValues } from '../composables/useShapValues'
 import ChartHelp from '../components/ChartHelp.vue'
 import { parseMarkdown } from '../utils/miniMarkdown'
@@ -368,5 +368,29 @@ describe('score of a sample from its contributions', () => {
     const shap = useShapValues().computeShapMatrix(barcode, model, names, { language: 'ratio', dataType: 'prev', epsilon: 0.5 })
     expect(shap.scores).toEqual([1 / 1.5, 0, 2])
     expect(shap.ratio).toBe(true)
+  })
+})
+
+describe('scores and safeguards of the contribution views', () => {
+  const names = ['A', 'B']
+
+  it('splits a ratio model by the sign of the coefficient, not of the contribution', () => {
+    // z-scores: numerator feature at -0.5, denominator feature at +1 -> -0.5 / (1 + eps)
+    const barcode = { feature_names: names, matrix: [[0.5], [3]], sample_names: ['s1'], sample_classes: [0] }
+    const scoring = { language: 'ratio', dataType: 'zscore', epsilon: 1e-5, zscoreStats: { A: [1, 1], B: [1, 2] } }
+    const shap = useShapValues().computeShapMatrix(barcode, { features: { 0: 1, 1: -1 } }, names, scoring)
+    expect(shap.scores[0]).toBeCloseTo(-0.5 / (1 + 1e-5), 10)
+  })
+
+  it('refuses a z-score model whose statistics are missing', () => {
+    const terms = termsFromIndices({ 0: 1, 1: -1 }, null, names)
+    expect(contributionBlocker(names, terms, { dataType: 'zscore', zscoreStats: { A: [0, 1] } })).toEqual({ reason: 'zscore', missing: 1 })
+    expect(contributionBlocker(names, terms, { dataType: 'zscore', zscoreStats: { A: [0, 1], B: [2, 3] } })).toBeNull()
+    expect(contributionBlocker(names, terms, { dataType: 'prev' })).toBeNull()
+  })
+
+  it('refuses when some features of the model did not come back', () => {
+    const terms = termsFromIndices({ 0: 1, 1: -1 }, [[0], [1]], names)
+    expect(contributionBlocker(['A'], terms, { dataType: 'raw' })).toEqual({ reason: 'features', got: 1, expected: 2 })
   })
 })

@@ -141,6 +141,25 @@ export function modelValues(rowNames, matrix, { dataType, epsilon, zscoreStats }
   })
 }
 
+/**
+ * Why the contributions of a model cannot be computed from a features x samples
+ * matrix, or null when they can:
+ *   { reason: 'features', got, expected }  some features of the model are not in the matrix
+ *   { reason: 'zscore', missing }          a z-score model without the training statistics
+ * Drawing anyway would show scores that are not the model's.
+ */
+export function contributionBlocker(rowNames, terms, { dataType, zscoreStats } = {}) {
+  const expected = new Set((terms || []).flatMap(t => t.names))
+  const got = (rowNames || []).filter(n => expected.has(n))
+  if (got.length < expected.size) return { reason: 'features', got: got.length, expected: expected.size }
+  if (dataTypeFamily(dataType) === 'zscore') {
+    const ok = n => Number.isFinite(Number(zscoreStats?.[n]?.[0])) && Number(zscoreStats?.[n]?.[1]) > 0
+    const missing = got.filter(n => !ok(n)).length
+    if (missing) return { reason: 'zscore', missing }
+  }
+  return null
+}
+
 /** "A ∨ B" for a clause, "A" for a single feature. */
 export function termLabel(term, labelOf = n => n) {
   return term.names.map(labelOf).join(` ${OR_SIGN} `)

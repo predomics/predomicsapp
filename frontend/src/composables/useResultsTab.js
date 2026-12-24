@@ -25,7 +25,7 @@ import { useModelBasket } from '../composables/useModelBasket'
 import { useToast } from '../composables/useToast'
 import { useConfirm } from '../composables/useConfirm'
 import { apiError, ignoreError } from '../utils/apiError'
-import { OR_SIGN, modelValues, termRows, termsFromIndices } from '../utils/modelTerms'
+import { OR_SIGN, contributionBlocker, modelValues, termRows, termsFromIndices } from '../utils/modelTerms'
 import { LONG_TIMEOUT_MS } from '../utils/http'
 import { statusLabel, statusGlyph, isLive, normalizeJobs } from '../utils/jobStatus'
 
@@ -1137,6 +1137,21 @@ export function createResultsState() {
     }
   }
 
+  /**
+   * Says why the contributions cannot be drawn (and returns true) when the data
+   * returned for the best model would give scores that are not the model's.
+   */
+  function contributionsBlocked(data) {
+    const b = detail.value.best_individual
+    const terms = termsFromIndices(b.features, b.clauses, detail.value.feature_names || fullResults.value?.feature_names || [])
+    const blocker = contributionBlocker(data.feature_names || [], terms, bestModelScoring())
+    if (!blocker) return false
+    toast.error(blocker.reason === 'zscore'
+      ? t('results.contributionNeedsZscore')
+      : t('results.contributionMissingFeatures', { got: blocker.got, expected: blocker.expected }))
+    return true
+  }
+
   async function loadContributionHeatmap() {
     if (!detail.value?.best_individual) return
     contributionLoading.value = true
@@ -1147,6 +1162,7 @@ export function createResultsState() {
       const { data } = await api.dataExplore.barcode(pid, {
         params: { features: featureNames.join(','), max_samples: 200 }
       })
+      if (contributionsBlocked(data)) return
       // Contribution of a term = its coefficient x its value as the model reads it
       // (presence for a prevalence model, ln for a log model...); the value of a
       // clause (OR languages) is the largest value among its features.
@@ -1234,6 +1250,7 @@ export function createResultsState() {
       const { data } = await api.dataExplore.barcode(pid, {
         params: { features: fNames.join(','), max_samples: 500 }
       })
+      if (contributionsBlocked(data)) return
       const allFeatureNames = detail.value.feature_names || fullResults.value?.feature_names || []
       shapData.value = computeShapMatrix(data, b, allFeatureNames, bestModelScoring())
       shapSampleIdx.value = 0

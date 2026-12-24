@@ -46,16 +46,18 @@ export function useShapValues() {
     })
     featureImportance.sort((a, b) => b.meanAbsShap - a.meanAbsShap)
 
-    // Score of each sample: the sum of its contributions, or for a ratio model the
-    // positive part divided by the negative part plus epsilon.
+    // Score of each sample, as the engine computes it: terms are split by the sign
+    // of their COEFFICIENT (not of their contribution: a z-score or a log value can
+    // be negative). The score is positive part minus negative part, or for a ratio
+    // model positive part over negative part plus epsilon.
     const ratio = languageFamily(scoring?.language) === 'ratio'
     const eps = Number(scoring?.epsilon) > 0 ? Number(scoring.epsilon) : 1e-5
     const scores = (sampleNames || []).map((_, j) => {
       let positive = 0, negative = 0
-      for (const row of shapMatrix) {
-        const v = row[j] || 0
-        if (v >= 0) positive += v
-        else negative -= v
+      for (const row of rows) {
+        const v = (row.values[j] || 0) * Math.abs(row.coef)
+        if (row.coef > 0) positive += v
+        else if (row.coef < 0) negative += v
       }
       return ratio ? positive / (negative + eps) : positive - negative
     })
