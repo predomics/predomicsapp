@@ -334,17 +334,22 @@ describe('chart help', () => {
     expect(withHelp.find('.chart-help-panel').text()).toBe('Explained')
   })
 
-  it('has a laid-out text in both languages for every chart of the Best Model tab', () => {
-    const keys = ['metrics', 'modelCoefficients', 'featureImportanceMDA', 'coefficientDirection', 'featureContributionWaterfall', 'perSampleContributions', 'featureExplanations']
-    for (const locale of ['en', 'fr']) {
-      const help = i18n.global.getLocaleMessage(locale).results.chartHelp
-      expect(Object.keys(help).sort()).toEqual([...keys].sort())
-      for (const key of keys) {
+  it('has a laid-out text in both languages for every section that asks for one', () => {
+    const en = i18n.global.getLocaleMessage('en').results.chartHelp
+    const fr = i18n.global.getLocaleMessage('fr').results.chartHelp
+    expect(Object.keys(fr).sort()).toEqual(Object.keys(en).sort())
+    for (const help of [en, fr]) {
+      for (const key of Object.keys(help)) {
         const blocks = parseMarkdown(help[key])
-        expect(blocks[0].type).toBe('heading')
-        expect(blocks.some(b => b.type === 'list')).toBe(true)
+        expect(blocks[0].type, key).toBe('heading')
+        expect(blocks.some(b => b.type === 'list'), key).toBe(true)
       }
     }
+    // every help text a result tab refers to exists
+    const tabs = import.meta.glob('../components/results/tabs/*.vue', { query: '?raw', import: 'default', eager: true })
+    const used = Object.values(tabs).flatMap(source => [...source.matchAll(/results\.chartHelp\.(\w+)/g)].map(m => m[1]))
+    expect(used.length).toBeGreaterThan(30)
+    for (const key of used) expect(en[key], key).toBeTruthy()
   })
 })
 

@@ -1311,11 +1311,13 @@ export function createResultsState() {
     const { shapMatrix, featureImportance, scores, ratio, sampleClasses } = shapData.value
     const si = shapSampleIdx.value
 
-    // contributions of this sample, largest first
+    // Contributions of this sample: those that raise the score first, then those
+    // that lower it, each group largest first, so the bars climb and then come
+    // back down to the score. Terms that contribute nothing come last.
     const contributions = featureImportance.map(f => ({
       name: f.name,
       shap: shapMatrix[f.index][si] || 0,
-    })).sort((a, b) => Math.abs(b.shap) - Math.abs(a.shap))
+    })).sort((a, b) => (Math.sign(b.shap) || -2) - (Math.sign(a.shap) || -2) || Math.abs(b.shap) - Math.abs(a.shap))
 
     const labels = contributions.map(c => featureLabel(c.name))
     const values = contributions.map(c => c.shap)
@@ -1336,36 +1338,52 @@ export function createResultsState() {
       summary.push(`${ct('Predicted')}: ${classNameFor(score >= threshold ? 1 : 0)}`)
     }
     if (sampleClasses[si] !== undefined) summary.push(`${ct('Class')}: ${classNameFor(sampleClasses[si])}`)
-    // the bars of a ratio model do not add up to its score: no threshold line there
-    const shapes = threshold !== null && !ratio ? [{
-      type: 'line', xref: 'x', yref: 'paper', x0: threshold, x1: threshold, y0: 0, y1: 1,
-      line: { color: c.text, width: 1.5, dash: 'dash' },
-    }] : []
 
-    Plotly.newPlot(forceChartEl.value, [{
+    // One trace per sign, so that the legend names both; vertical lines for the
+    // score and the threshold, each with a legend-only trace of the same style.
+    // The bars of a ratio model do not add up to its score: no lines there.
+    const bars = (keep, name, fill, edge) => ({
       type: 'bar',
       orientation: 'h',
-      x: values.map(Math.abs),
+      name,
+      x: values.map(v => (keep(v) ? Math.abs(v) : null)),
       y: labels,
-      base: base,
-      marker: {
-        color: values.map(v => (v >= 0 ? c.positiveAlpha : c.negativeAlpha)),
-        line: { color: values.map(v => (v >= 0 ? c.positive : c.negative)), width: 1.5 },
-      },
+      base,
+      marker: { color: fill, line: { color: edge, width: 1.5 } },
       customdata: values,
       hovertemplate: `%{y}<br>${ct('Contribution')}: %{customdata:.4f}<extra></extra>`,
-    }], chartLayout({
+    })
+    const lines = ratio ? [] : [
+      { name: ct('Score'), x: cumulative, color: c.accent, dash: 'solid' },
+      ...(threshold === null ? [] : [{ name: ct('Threshold'), x: threshold, color: c.text, dash: 'dash' }]),
+    ]
+    const traces = [
+      bars(v => v > 0, ct('Raises the score'), c.positiveAlpha, c.positive),
+      bars(v => v < 0, ct('Lowers the score'), c.negativeAlpha, c.negative),
+      ...lines.map(l => ({
+        type: 'scatter', mode: 'lines', name: l.name, x: [null], y: [null],
+        line: { color: l.color, width: 2, dash: l.dash }, hoverinfo: 'skip',
+      })),
+    ]
+
+    Plotly.newPlot(forceChartEl.value, traces, chartLayout({
+      barmode: 'overlay',
       xaxis: {
         title: { text: ct('Cumulative contribution'), font: { color: c.text } },
         color: c.text, gridcolor: c.grid, zeroline: true, zerolinecolor: c.grid,
       },
-      yaxis: { automargin: true, color: c.text, autorange: 'reversed' },
-      height: Math.max(250, contributions.length * 25 + 110),
-      margin: { t: 40, b: 50, l: 180, r: 20 },
-      shapes,
+      yaxis: { automargin: true, color: c.text, autorange: 'reversed', categoryorder: 'array', categoryarray: labels },
+      height: Math.max(250, contributions.length * 25 + 140),
+      margin: { t: 70, b: 50, l: 180, r: 20 },
+      showlegend: true,
+      legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0, font: { color: c.text } },
+      shapes: lines.map(l => ({
+        type: 'line', xref: 'x', yref: 'paper', x0: l.x, x1: l.x, y0: 0, y1: 1,
+        line: { color: l.color, width: 2, dash: l.dash },
+      })),
       annotations: [{
         text: summary.join('  ·  '),
-        xref: 'paper', yref: 'paper', x: 0, y: 1, xanchor: 'left', yanchor: 'bottom',
+        xref: 'paper', yref: 'paper', x: 0, y: 1.16, xanchor: 'left', yanchor: 'bottom',
         showarrow: false, font: { color: c.text, size: 12 },
       }],
     }), { responsive: true, displayModeBar: false })
@@ -1395,21 +1413,24 @@ export function createResultsState() {
       }
     })
     const threshold = bestModelThreshold()
+    if (threshold !== null) {
+      traces.push({
+        type: 'scatter', mode: 'lines', name: `${ct('Threshold')}: ${threshold.toFixed(4)}`, x: [null], y: [null],
+        line: { color: c.text, width: 1.5, dash: 'dash' }, hoverinfo: 'skip',
+      })
+    }
     Plotly.newPlot(dependenceChartEl.value, traces, chartLayout({
       xaxis: { color: c.text },
       yaxis: { title: { text: ct('Score'), font: { color: c.text } }, color: c.text, gridcolor: c.grid },
       height: 380,
-      margin: { t: 20, b: 50, l: 60, r: 20 },
-      showlegend: false,
+      margin: { t: 40, b: 50, l: 60, r: 20 },
+      showlegend: true,
+      legend: { orientation: 'h', y: 1.02, yanchor: 'bottom', x: 0, font: { color: c.text } },
       shapes: threshold === null ? [] : [{
         type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: threshold, y1: threshold,
         line: { color: c.text, width: 1.5, dash: 'dash' },
       }],
-      annotations: threshold === null ? [] : [{
-        text: `${ct('Threshold')}: ${threshold.toFixed(4)}`,
-        xref: 'paper', yref: 'y', x: 1, y: threshold, xanchor: 'right', yanchor: 'bottom',
-        showarrow: false, font: { color: c.text, size: 11 },
-      }],
+
     }), { responsive: true, displayModeBar: false })
   }
 

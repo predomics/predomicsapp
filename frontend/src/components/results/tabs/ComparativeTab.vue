@@ -1,7 +1,7 @@
 <template>
   <div class="sub-content">
     <!-- Job checkboxes -->
-    <CollapsibleSection class="section" v-if="completedJobs.length > 1" sid="comparative.selectJobsCompare">
+    <CollapsibleSection class="section" v-if="completedJobs.length > 1" sid="comparative.selectJobsCompare" :help="$t('results.chartHelp.selectJobsCompare')">
       <template #title>{{ $t('results.selectJobsCompare') }}</template>
       <div class="job-checkboxes">
         <label v-for="j in completedJobs" :key="j.job_id" class="job-check">
@@ -17,7 +17,7 @@
     <!-- Comparison charts -->
     <template v-if="compareData.length >= 2">
       <!-- Side-by-side metrics table -->
-      <CollapsibleSection class="section" sid="comparative.metricsComparison" :default-open="false">
+      <CollapsibleSection class="section" sid="comparative.metricsComparison" :help="$t('results.chartHelp.metricsComparison')" :default-open="false">
         <template #title>{{ $t('results.metricsComparison') }}</template>
         <div class="compare-table-wrap">
           <table class="compare-table">
@@ -53,7 +53,7 @@
       </CollapsibleSection>
 
       <!-- Config diff -->
-      <CollapsibleSection class="section" v-if="configDiffs.length > 0" sid="comparative.configDifferences" :default-open="false">
+      <CollapsibleSection class="section" v-if="configDiffs.length > 0" sid="comparative.configDifferences" :help="$t('results.chartHelp.configDifferences')" :default-open="false">
         <template #title>{{ $t('results.configDifferences') }}</template>
         <div class="compare-table-wrap">
           <table class="compare-table config-diff-table">
@@ -76,13 +76,13 @@
         <p v-if="configDiffs.length === 0" class="info-text">{{ $t('results.identicalConfig') }}</p>
       </CollapsibleSection>
 
-      <CollapsibleSection class="section" sid="comparative.performanceComparison">
+      <CollapsibleSection class="section" sid="comparative.performanceComparison" :help="$t('results.chartHelp.performanceComparison')">
         <template #title>{{ $t('results.performanceComparison') }}</template>
         <div ref="comparisonBarEl" class="plotly-chart"></div>
       </CollapsibleSection>
 
       <!-- Feature analysis -->
-      <CollapsibleSection class="section" sid="comparative.featureAnalysis">
+      <CollapsibleSection class="section" sid="comparative.featureAnalysis" :help="$t('results.chartHelp.featureAnalysis')">
         <template #title>{{ $t('results.featureAnalysis') }}</template>
         <div class="feature-analysis">
           <div class="feature-stat">
@@ -104,12 +104,12 @@
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection class="section" sid="comparative.convergenceOverlay">
+      <CollapsibleSection class="section" sid="comparative.convergenceOverlay" :help="$t('results.chartHelp.convergenceOverlay')">
         <template #title>{{ $t('results.convergenceOverlay') }}</template>
         <div ref="comparisonConvergenceEl" class="plotly-chart"></div>
       </CollapsibleSection>
 
-      <CollapsibleSection class="section" sid="comparative.featureOverlap">
+      <CollapsibleSection class="section" sid="comparative.featureOverlap" :help="$t('results.chartHelp.featureOverlap')">
         <template #title>{{ $t('results.featureOverlap') }}</template>
         <div ref="featureOverlapEl" class="plotly-chart"></div>
       </CollapsibleSection>

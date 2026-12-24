@@ -45,36 +45,36 @@
 
     <!-- Language / Data Type composition -->
     <div class="chart-row" v-if="filteredPopulation.length > 0">
-      <CollapsibleSection class="section chart-half" sid="population.compositionByType">
+      <CollapsibleSection class="section chart-half" sid="population.compositionByType" :help="$t('results.chartHelp.compositionByType')">
         <template #title>{{ $t('results.compositionByType') }}</template>
         <div ref="compositionChartEl" class="plotly-chart"></div>
       </CollapsibleSection>
-      <CollapsibleSection class="section chart-half" sid="population.aucDistribution">
+      <CollapsibleSection class="section chart-half" sid="population.aucDistribution" :help="$t('results.chartHelp.aucDistribution')">
         <template #title>{{ $t('results.aucDistribution') }}</template>
         <div ref="metricsByTypeEl" class="plotly-chart"></div>
       </CollapsibleSection>
     </div>
 
     <!-- Feature-model heatmap -->
-    <CollapsibleSection class="section" v-if="filteredPopulation.length > 0" sid="population.featureModelCoefficients">
+    <CollapsibleSection class="section" v-if="filteredPopulation.length > 0" sid="population.featureModelCoefficients" :help="$t('results.chartHelp.featureModelCoefficients')">
       <template #title>{{ $t('results.featureModelCoefficients') }}</template>
       <div ref="featureHeatmapEl" class="plotly-chart"></div>
     </CollapsibleSection>
 
     <!-- Feature prevalence + pop metrics side by side -->
     <div class="chart-row" v-if="filteredPopulation.length > 0">
-      <CollapsibleSection class="section chart-half" sid="population.featurePrevalence">
+      <CollapsibleSection class="section chart-half" sid="population.featurePrevalence" :help="$t('results.chartHelp.featurePrevalence')">
         <template #title>{{ $t('results.featurePrevalence') }}</template>
         <div ref="featurePrevalenceEl" class="plotly-chart"></div>
       </CollapsibleSection>
-      <CollapsibleSection class="section chart-half" sid="population.populationMetrics">
+      <CollapsibleSection class="section chart-half" sid="population.populationMetrics" :help="$t('results.chartHelp.populationMetrics')">
         <template #title>{{ $t('results.populationMetrics') }}</template>
         <div ref="popMetricsEl" class="plotly-chart"></div>
       </CollapsibleSection>
     </div>
 
     <!-- PCoA on FBM features -->
-    <CollapsibleSection class="section" v-if="filteredPopulation.length > 0" sid="population.pcoaFbm">
+    <CollapsibleSection class="section" v-if="filteredPopulation.length > 0" sid="population.pcoaFbm" :help="$t('results.chartHelp.pcoaFbm')">
       <template #title>{{ $t('results.pcoaFbm') }}</template>
       <div class="pcoa-controls">
         <label class="pcoa-control-item">
@@ -134,7 +134,7 @@
     </CollapsibleSection>
 
     <!-- Population table -->
-    <CollapsibleSection class="section" v-if="filteredPopulation.length > 0" sid="population.populationTable" :default-open="false">
+    <CollapsibleSection class="section" v-if="filteredPopulation.length > 0" sid="population.populationTable" :help="$t('results.chartHelp.populationTable')" :default-open="false">
       <template #title>{{ $t('results.populationTable', { n: filteredPopulation.length }) }}</template>
       <table class="pop-table">
         <thead>

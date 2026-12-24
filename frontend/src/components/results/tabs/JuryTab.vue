@@ -30,23 +30,23 @@
       </div>
 
       <!-- Jury vs Best Model comparison -->
-      <CollapsibleSection class="section" sid="jury.juryVsBest">
+      <CollapsibleSection class="section" sid="jury.juryVsBest" :help="$t('results.chartHelp.juryVsBest')">
         <template #title>{{ $t('results.juryVsBest') }}</template>
         <div ref="juryComparisonEl" class="plotly-chart"></div>
       </CollapsibleSection>
 
       <!-- Concordance + Confusion matrices -->
       <div class="chart-row">
-        <CollapsibleSection class="section chart-half" v-if="juryData.sample_predictions?.length || juryData.confusion_train" sid="jury.classificationConcordance">
+        <CollapsibleSection class="section chart-half" v-if="juryData.sample_predictions?.length || juryData.confusion_train" sid="jury.classificationConcordance" :help="$t('results.chartHelp.classificationConcordance')">
           <template #title>{{ $t('results.classificationConcordance') }}</template>
           <div ref="juryConcordanceEl" class="plotly-chart"></div>
         </CollapsibleSection>
         <div class="chart-half jury-cm-stack">
-          <CollapsibleSection class="section" v-if="juryData.confusion_train" sid="jury.confusionTrain">
+          <CollapsibleSection class="section" v-if="juryData.confusion_train" sid="jury.confusionTrain" :help="$t('results.chartHelp.confusionTrain')">
             <template #title>{{ $t('results.confusionTrain') }}</template>
             <div ref="juryConfusionTrainEl" class="plotly-chart"></div>
           </CollapsibleSection>
-          <CollapsibleSection class="section" v-if="juryData.confusion_test" sid="jury.confusionTest">
+          <CollapsibleSection class="section" v-if="juryData.confusion_test" sid="jury.confusionTest" :help="$t('results.chartHelp.confusionTest')">
             <template #title>{{ $t('results.confusionTest') }}</template>
             <div ref="juryConfusionTestEl" class="plotly-chart"></div>
           </CollapsibleSection>
@@ -54,13 +54,13 @@
       </div>
 
       <!-- Vote Matrix Heatmap -->
-      <CollapsibleSection class="section" v-if="juryData.vote_matrix" sid="jury.voteMatrix">
+      <CollapsibleSection class="section" v-if="juryData.vote_matrix" sid="jury.voteMatrix" :help="$t('results.chartHelp.voteMatrix')">
         <template #title>{{ $t('results.voteMatrix') }} ({{ $t('results.samplesExperts', { samples: juryData.vote_matrix.sample_names?.length, experts: juryData.vote_matrix.n_experts }) }})</template>
         <div ref="voteMatrixEl" class="plotly-chart plotly-chart-tall"></div>
       </CollapsibleSection>
 
       <!-- Per-sample predictions visual (paginated, ordered by error rate) -->
-      <CollapsibleSection class="section" v-if="juryData.sample_predictions?.length > 0" sid="jury.samplePredictions">
+      <CollapsibleSection class="section" v-if="juryData.sample_predictions?.length > 0" sid="jury.samplePredictions" :help="$t('results.chartHelp.samplePredictions')">
         <template #title>{{ $t('results.samplePredictions', { n: juryData.sample_predictions.length }) }}</template>
         <div ref="samplePredictionsEl" class="plotly-chart"></div>
         <div class="pagination" v-if="juryData.sample_predictions.length > samplePredPageSize">
@@ -71,7 +71,7 @@
       </CollapsibleSection>
 
       <!-- FBM info -->
-      <CollapsibleSection class="section" v-if="juryData.fbm" sid="jury.fbmExpertPop" :default-open="false">
+      <CollapsibleSection class="section" v-if="juryData.fbm" sid="jury.fbmExpertPop" :help="$t('results.chartHelp.fbmExpertPop')" :default-open="false">
         <template #title>{{ $t('results.fbmExpertPop', { n: juryData.fbm.count }) }}</template>
         <table class="metrics-table" style="max-width: 100%;">
           <tr>

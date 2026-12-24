@@ -15,7 +15,7 @@
       </div>
 
       <!-- Basket models table -->
-      <CollapsibleSection class="section" sid="basket.basketModels" :default-open="false">
+      <CollapsibleSection class="section" sid="basket.basketModels" :help="$t('results.chartHelp.basketModels')" :default-open="false">
         <template #title>{{ $t('results.basketModels') }}</template>
         <table class="pop-table">
           <thead>
@@ -63,13 +63,13 @@
       </CollapsibleSection>
 
       <!-- Metrics comparison chart (needs >= 2 models) -->
-      <CollapsibleSection class="section" v-if="basketCount >= 2" sid="basket.basketMetricsComparison">
+      <CollapsibleSection class="section" v-if="basketCount >= 2" sid="basket.basketMetricsComparison" :help="$t('results.chartHelp.basketMetricsComparison')">
         <template #title>{{ $t('results.basketMetricsComparison') }}</template>
         <div ref="basketMetricsChartEl" class="plotly-chart"></div>
       </CollapsibleSection>
 
       <!-- Feature overlap -->
-      <CollapsibleSection class="section" v-if="basketCount >= 2" sid="basket.basketFeatureOverlap">
+      <CollapsibleSection class="section" v-if="basketCount >= 2" sid="basket.basketFeatureOverlap" :help="$t('results.chartHelp.basketFeatureOverlap')">
         <template #title>{{ $t('results.basketFeatureOverlap') }}</template>
         <div class="basket-feature-stats">
           <span class="stat-pill">{{ $t('results.commonToAll') }}: {{ basketFeatureIntersection.length }}</span>
@@ -84,7 +84,7 @@
       </CollapsibleSection>
 
       <!-- Coefficient heatmap -->
-      <CollapsibleSection class="section" v-if="basketCount >= 2" sid="basket.basketCoefficientHeatmap">
+      <CollapsibleSection class="section" v-if="basketCount >= 2" sid="basket.basketCoefficientHeatmap" :help="$t('results.chartHelp.basketCoefficientHeatmap')">
         <template #title>{{ $t('results.basketCoefficientHeatmap') }}</template>
         <div ref="basketHeatmapEl" class="plotly-chart"></div>
       </CollapsibleSection>

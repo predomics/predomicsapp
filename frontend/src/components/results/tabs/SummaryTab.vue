@@ -37,7 +37,7 @@
     />
 
     <!-- Convergence chart -->
-    <CollapsibleSection class="section" v-if="generationTracking.length > 0" sid="summary.aucEvolution">
+    <CollapsibleSection class="section" v-if="generationTracking.length > 0" sid="summary.aucEvolution" :help="$t('results.chartHelp.aucEvolution')">
       <template #title>{{ $t('results.aucEvolution') }}</template>
       <p v-if="convergenceSummary" id="convergence-summary" class="chart-summary">{{ convergenceSummary }}</p>
       <div ref="convergenceChartEl" class="plotly-chart" role="img" :aria-label="$t('results.aucEvolution')" aria-describedby="convergence-summary"></div>
@@ -45,12 +45,12 @@
 
     <!-- Feature count + fit evolution -->
     <div class="chart-row" v-if="generationTracking.length > 0">
-      <CollapsibleSection class="section chart-half" sid="summary.modelComplexity">
+      <CollapsibleSection class="section chart-half" sid="summary.modelComplexity" :help="$t('results.chartHelp.modelComplexity')">
         <template #title>{{ $t('results.modelComplexity') }}</template>
         <p v-if="complexitySummary" id="complexity-summary" class="chart-summary">{{ complexitySummary }}</p>
         <div ref="featureCountChartEl" class="plotly-chart" role="img" :aria-label="$t('results.modelComplexity')" aria-describedby="complexity-summary"></div>
       </CollapsibleSection>
-      <CollapsibleSection class="section chart-half" sid="summary.fitVsAuc">
+      <CollapsibleSection class="section chart-half" sid="summary.fitVsAuc" :help="$t('results.chartHelp.fitVsAuc')">
         <template #title>{{ $t('results.fitVsAuc') }}</template>
         <div ref="fitEvolutionChartEl" class="plotly-chart"></div>
       </CollapsibleSection>

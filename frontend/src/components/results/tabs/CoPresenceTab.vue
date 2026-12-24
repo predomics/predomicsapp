@@ -42,13 +42,13 @@
     </div>
 
     <!-- Feature prevalence in population -->
-    <CollapsibleSection class="section" v-if="copresencePopulation.length > 1" sid="copresence.featurePrevalenceInPop">
+    <CollapsibleSection class="section" v-if="copresencePopulation.length > 1" sid="copresence.featurePrevalenceInPop" :help="$t('results.chartHelp.featurePrevalenceInPop')">
       <template #title>{{ $t('results.featurePrevalenceInPop', { n: copresencePopulation.length }) }}</template>
       <div ref="copresencePrevalenceEl" class="plotly-chart"></div>
     </CollapsibleSection>
 
     <!-- Functional annotation summary -->
-    <CollapsibleSection class="section" v-if="copresencePopulation.length > 1 && Object.keys(mspAnnotations).length > 0" sid="copresence.functionalAnnotations" :default-open="false">
+    <CollapsibleSection class="section" v-if="copresencePopulation.length > 1 && Object.keys(mspAnnotations).length > 0" sid="copresence.functionalAnnotations" :help="$t('results.chartHelp.functionalAnnotations')" :default-open="false">
       <template #title>{{ $t('results.functionalAnnotations') }}</template>
       <p class="info-text" style="margin-bottom: 0.5rem;">
         {{ $t('results.funcAnnotDesc') }}
@@ -89,7 +89,7 @@
     </CollapsibleSection>
 
     <!-- Co-occurrence heatmap -->
-    <CollapsibleSection class="section" v-if="copresencePopulation.length > 1" sid="copresence.cooccurrenceMatrix">
+    <CollapsibleSection class="section" v-if="copresencePopulation.length > 1" sid="copresence.cooccurrenceMatrix" :help="$t('results.chartHelp.cooccurrenceMatrix')">
       <template #title>{{ $t('results.cooccurrenceMatrix') }}</template>
       <p class="info-text" style="margin-bottom: 0.5rem;">
         {{ $t('results.cooccurrenceMatrixDesc') }}
@@ -115,7 +115,7 @@
     </section>
 
     <!-- Co-occurrence statistics table -->
-    <CollapsibleSection class="section" v-if="copresenceStats.length > 0" sid="copresence.significantPairs" :default-open="false">
+    <CollapsibleSection class="section" v-if="copresenceStats.length > 0" sid="copresence.significantPairs" :help="$t('results.chartHelp.significantPairs')" :default-open="false">
       <template #title>{{ $t('results.significantPairs', { n: copresenceStats.length }) }}</template>
       <table class="pop-table">
         <thead>
