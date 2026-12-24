@@ -13,7 +13,7 @@
       <div class="best-model-layout">
         <!-- Left column: metrics + radar -->
         <div class="metrics-col">
-          <h3 style="display: flex; align-items: center; gap: 0.5rem;">{{ $t('results.metrics') }} <ChartHelp align="left">{{ $t('results.chartHelp.metrics') }}</ChartHelp></h3>
+          <h3 style="display: flex; align-items: center; gap: 0.5rem;">{{ $t('results.metrics') }} <ChartHelp align="left" :text="$t('results.chartHelp.metrics')" /></h3>
           <table class="metrics-table">
             <tr v-for="(val, key) in bestMetrics" :key="key">
               <td class="metric-name">{{ key }}</td>
@@ -24,7 +24,7 @@
         </div>
         <!-- Right column: coefficients bar chart -->
         <div class="coefficients-col">
-          <h3 style="display: flex; align-items: center; gap: 0.5rem;">{{ $t('results.modelCoefficients') }} <ChartHelp align="left">{{ $t('results.chartHelp.modelCoefficients') }}</ChartHelp></h3>
+          <h3 style="display: flex; align-items: center; gap: 0.5rem;">{{ $t('results.modelCoefficients') }} <ChartHelp align="left" :text="$t('results.chartHelp.modelCoefficients')" /></h3>
           <p v-if="coefficientsSummary" id="coefficients-summary" class="chart-summary">{{ coefficientsSummary }}</p>
           <div ref="coefficientsChartEl" class="plotly-chart" role="img" :aria-label="$t('results.modelCoefficients')" aria-describedby="coefficients-summary"></div>
         </div>
@@ -32,9 +32,8 @@
     </section>
 
     <!-- Feature importance -->
-    <CollapsibleSection class="section" v-if="importanceData && importanceData.length > 0" sid="bestmodel.featureImportanceMDA">
+    <CollapsibleSection class="section" v-if="importanceData && importanceData.length > 0" sid="bestmodel.featureImportanceMDA" :help="$t('results.chartHelp.featureImportanceMDA')">
       <template #title>{{ $t('results.featureImportanceMDA') }}</template>
-      <template #help>{{ $t('results.chartHelp.featureImportanceMDA') }}</template>
       <div ref="importanceChartEl" class="plotly-chart"></div>
     </CollapsibleSection>
     <p v-else-if="detail.best_individual" class="info-text">
@@ -42,23 +41,20 @@
     </p>
 
     <!-- Coefficient direction chart -->
-    <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.coefficientDirection">
+    <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.coefficientDirection" :help="$t('results.chartHelp.coefficientDirection')">
       <template #title>{{ $t('results.coefficientDirection') }}</template>
-      <template #help>{{ $t('results.chartHelp.coefficientDirection') }}</template>
       <div ref="directionChartEl" class="plotly-chart"></div>
     </CollapsibleSection>
 
     <!-- Feature contribution waterfall -->
-    <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.featureContributionWaterfall">
+    <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.featureContributionWaterfall" :help="$t('results.chartHelp.featureContributionWaterfall')">
       <template #title>{{ $t('results.featureContributionWaterfall') }}</template>
-      <template #help>{{ $t('results.chartHelp.featureContributionWaterfall') }}</template>
       <div ref="waterfallChartEl" class="plotly-chart"></div>
     </CollapsibleSection>
 
     <!-- Per-sample contribution heatmap -->
-    <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.perSampleContributions">
+    <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.perSampleContributions" :help="$t('results.chartHelp.perSampleContributions')">
       <template #title>{{ $t('results.perSampleContributions') }}</template>
-      <template #help>{{ $t('results.chartHelp.perSampleContributions') }}</template>
       <button v-if="!contributionData && !contributionLoading" class="btn-sm btn-outline" @click="loadContributionHeatmap">
         {{ $t('results.computeContributions') }}
       </button>
@@ -66,10 +62,9 @@
       <div v-if="contributionData" ref="contributionHeatmapEl" class="plotly-chart plotly-chart-tall"></div>
     </CollapsibleSection>
 
-    <!-- SHAP-style Feature Explanations -->
-    <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.featureExplanations">
+    <!-- How the model decides: contributions by feature, by sample, and scores -->
+    <CollapsibleSection class="section" v-if="detail.best_individual" sid="bestmodel.featureExplanations" :help="$t('results.chartHelp.featureExplanations')">
       <template #title>{{ $t('results.featureExplanations') }}</template>
-      <template #help>{{ $t('results.chartHelp.featureExplanations') }}</template>
       <p class="info-text">{{ $t('results.shapDescription') }}</p>
       <button v-if="!shapData && !shapLoading" class="btn-sm btn-outline" @click="loadShapData">
         {{ $t('results.computeExplanations') }}
@@ -81,9 +76,9 @@
           <button :class="{ active: shapView === 'force' }" @click="shapView = 'force'">{{ $t('results.forcePlot') }}</button>
           <button :class="{ active: shapView === 'dependence' }" @click="shapView = 'dependence'">{{ $t('results.dependence') }}</button>
         </div>
-        <!-- Beeswarm: strip plot per feature, x=SHAP value, color=feature value -->
+        <!-- Mean contribution of each term, per class -->
         <div v-if="shapView === 'beeswarm'" ref="beeswarmChartEl" class="plotly-chart plotly-chart-tall"></div>
-        <!-- Force: waterfall for single sample -->
+        <!-- Contributions of one sample added up to its score -->
         <div v-if="shapView === 'force'" class="shap-control-row">
           <label>{{ $t('results.sampleLabel') }}
             <select v-model="shapSampleIdx" class="shap-select">
@@ -92,15 +87,8 @@
           </label>
           <div ref="forceChartEl" class="plotly-chart"></div>
         </div>
-        <!-- Dependence: feature value vs SHAP value scatter -->
-        <div v-if="shapView === 'dependence'" class="shap-control-row">
-          <label>{{ $t('results.featureLabel') }}
-            <select v-model="shapFeatureIdx" class="shap-select">
-              <option v-for="(f, i) in shapData.featureImportance" :key="i" :value="f.index" :title="f.name">{{ shortName(featureLabel(f.name)) }}</option>
-            </select>
-          </label>
-          <div ref="dependenceChartEl" class="plotly-chart"></div>
-        </div>
+        <!-- Score of every sample, by class, against the threshold -->
+        <div v-if="shapView === 'dependence'" ref="dependenceChartEl" class="plotly-chart"></div>
       </template>
     </CollapsibleSection>
 
@@ -150,7 +138,6 @@
 <script setup>
 import CollapsibleSection from '../../CollapsibleSection.vue'
 import ChartHelp from '../../ChartHelp.vue'
-import { shortFeatureName as shortName } from '../../../utils/chartLabels'
 /**
  * "bestmodel" sub-tab of the Results view. Markup only: state and chart rendering
  * live in composables/useResultsTab.js, shared by every sub-tab through useResults().
@@ -186,7 +173,6 @@ const {
   route,
   selectedJobId,
   shapData,
-  shapFeatureIdx,
   shapLoading,
   shapSampleIdx,
   shapView,

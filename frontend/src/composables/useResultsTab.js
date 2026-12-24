@@ -1131,6 +1131,7 @@ export function createResultsState() {
   function bestModelScoring() {
     return {
       dataType: detail.value?.best_individual?.data_type,
+      language: detail.value?.best_individual?.language,
       epsilon: fullResults.value?.epsilon ?? detail.value?.epsilon,
       zscoreStats: fullResults.value?.zscore_stats ?? detail.value?.zscore_stats,
     }
@@ -1253,73 +1254,73 @@ export function createResultsState() {
     else if (shapView.value === 'dependence') renderDependenceChart()
   }
 
+  /** Threshold of the best model on its score, or null. */
+  function bestModelThreshold() {
+    const thr = Number(detail.value?.best_individual?.threshold)
+    return Number.isFinite(thr) ? thr : null
+  }
+
+  /** Classes present among the samples of the contribution views, in order. */
+  function shapClasses() {
+    return [...new Set(shapData.value?.sampleClasses || [])].sort((a, b) => a - b)
+  }
+
+  // View "by feature": what each term of the model adds to the score, on average,
+  // in each class. The gap between the bars of a term is what it brings to telling
+  // the classes apart; the gaps of all terms add up to the gap between mean scores.
   async function renderBeeswarmChart() {
     await nextTick()
     if (!beeswarmChartEl.value || !shapData.value) return
     const c = chartColors()
-    const { shapMatrix, featureValues, featureImportance } = shapData.value
-
-    // Order features by importance (most important at top)
-    const ordered = [...featureImportance].reverse()
-    const traces = []
-
-    for (const { name, index: fi } of ordered) {
-      const shapRow = shapMatrix[fi]
-      const valRow = featureValues[fi]
-      // Add small vertical jitter for visibility
-      const jitter = shapRow.map(() => (Math.random() - 0.5) * 0.3)
-
-      traces.push({
-        type: 'scatter',
-        mode: 'markers',
-        name: featureLabel(name),
-        x: shapRow,
-        y: jitter.map(j => featureImportance.length - 1 - ordered.indexOf(ordered.find(o => o.name === name)) + j),
-        marker: {
-          size: 4,
-          color: valRow,
-          colorscale: c.scaleUniform,
-          opacity: 0.7,
-          colorbar: traces.length === 0 ? { title: ct('Feature value'), thickness: 12, len: 0.5 } : undefined,
-        },
-        hovertemplate: `${featureLabel(name)}<br>SHAP: %{x:.4f}<br>${ct('Value')}: %{marker.color:.4f}<extra></extra>`,
-        showlegend: false,
-      })
-    }
-
-    const yLabels = ordered.map(f => featureLabel(f.name))
+    const { shapMatrix, featureImportance, sampleClasses } = shapData.value
+    const ordered = [...featureImportance].reverse() // most important at the top
+    const labels = ordered.map(f => featureLabel(f.name))
+    const traces = shapClasses().map(cls => {
+      const columns = sampleClasses.map((cl, j) => (cl === cls ? j : -1)).filter(j => j >= 0)
+      const style = classStyle(cls)
+      return {
+        type: 'bar',
+        orientation: 'h',
+        name: `${classNameFor(cls)} (n=${columns.length})`,
+        y: labels,
+        x: ordered.map(f => columns.reduce((sum, j) => sum + (shapMatrix[f.index][j] || 0), 0) / (columns.length || 1)),
+        marker: { color: style.color, pattern: { shape: style.pattern, fgcolor: c.paper, fgopacity: 0.55, size: 6 } },
+        hovertemplate: `%{y}<br>${classNameFor(cls)}: %{x:.4f}<extra></extra>`,
+      }
+    })
     Plotly.newPlot(beeswarmChartEl.value, traces, chartLayout({
-      xaxis: { title: ct('SHAP value (impact on prediction)'), color: c.text, gridcolor: c.grid, zeroline: true, zerolinecolor: c.grid },
-      yaxis: {
-        tickvals: ordered.map((_, i) => i),
-        ticktext: yLabels,
-        color: c.text,
-        automargin: true,
+      barmode: 'group',
+      xaxis: {
+        title: { text: ct('Mean contribution to the score'), font: { color: c.text } },
+        color: c.text, gridcolor: c.grid, zeroline: true, zerolinecolor: c.text, zerolinewidth: 1,
       },
-      height: Math.max(300, ordered.length * 30 + 100),
-      margin: { t: 10, b: 50, l: 180, r: 80 },
+      yaxis: { color: c.text, automargin: true },
+      height: Math.max(300, ordered.length * 40 + 110),
+      margin: { t: 10, b: 50, l: 180, r: 20 },
+      showlegend: true,
+      legend: { orientation: 'h', y: 1.08, font: { color: c.text } },
     }), { responsive: true, displayModeBar: false })
   }
 
+  // View "by sample": the contributions of one sample added up to its score, with
+  // the threshold of the model.
   async function renderForceChart() {
     await nextTick()
     if (!forceChartEl.value || !shapData.value) return
     const c = chartColors()
-    const { shapMatrix, featureImportance } = shapData.value
+    const { shapMatrix, featureImportance, scores, ratio, sampleClasses } = shapData.value
     const si = shapSampleIdx.value
 
-    // Get SHAP values for this sample, sorted by absolute value
+    // contributions of this sample, largest first
     const contributions = featureImportance.map(f => ({
       name: f.name,
-      shap: shapMatrix[f.index][si],
+      shap: shapMatrix[f.index][si] || 0,
     })).sort((a, b) => Math.abs(b.shap) - Math.abs(a.shap))
 
     const labels = contributions.map(c => featureLabel(c.name))
     const values = contributions.map(c => c.shap)
-    const shapColors = chartColors()
-    const colors = values.map(v => v >= 0 ? shapColors.class1 : shapColors.class0)
 
-    // Waterfall: cumulative from base=0
+    // each bar starts where the previous one ends
     const base = []
     let cumulative = 0
     for (const v of values) {
@@ -1327,55 +1328,88 @@ export function createResultsState() {
       cumulative += v
     }
 
+    const threshold = bestModelThreshold()
+    const score = scores[si]
+    const summary = [`${ct('Score')}: ${Number(score).toFixed(4)}`]
+    if (threshold !== null) {
+      summary.push(`${ct('Threshold')}: ${threshold.toFixed(4)}`)
+      summary.push(`${ct('Predicted')}: ${classNameFor(score >= threshold ? 1 : 0)}`)
+    }
+    if (sampleClasses[si] !== undefined) summary.push(`${ct('Class')}: ${classNameFor(sampleClasses[si])}`)
+    // the bars of a ratio model do not add up to its score: no threshold line there
+    const shapes = threshold !== null && !ratio ? [{
+      type: 'line', xref: 'x', yref: 'paper', x0: threshold, x1: threshold, y0: 0, y1: 1,
+      line: { color: c.text, width: 1.5, dash: 'dash' },
+    }] : []
+
     Plotly.newPlot(forceChartEl.value, [{
       type: 'bar',
       orientation: 'h',
       x: values.map(Math.abs),
       y: labels,
       base: base,
-      marker: { color: colors },
-      hovertemplate: '%{y}<br>SHAP: %{x:.4f}<extra></extra>',
+      marker: {
+        color: values.map(v => (v >= 0 ? c.positiveAlpha : c.negativeAlpha)),
+        line: { color: values.map(v => (v >= 0 ? c.positive : c.negative)), width: 1.5 },
+      },
+      customdata: values,
+      hovertemplate: `%{y}<br>${ct('Contribution')}: %{customdata:.4f}<extra></extra>`,
     }], chartLayout({
-      xaxis: { title: ct('Cumulative SHAP value'), color: c.text, gridcolor: c.grid },
+      xaxis: {
+        title: { text: ct('Cumulative contribution'), font: { color: c.text } },
+        color: c.text, gridcolor: c.grid, zeroline: true, zerolinecolor: c.grid,
+      },
       yaxis: { automargin: true, color: c.text, autorange: 'reversed' },
-      height: Math.max(250, contributions.length * 25 + 80),
-      margin: { t: 10, b: 50, l: 180, r: 20 },
+      height: Math.max(250, contributions.length * 25 + 110),
+      margin: { t: 40, b: 50, l: 180, r: 20 },
+      shapes,
       annotations: [{
-        x: cumulative, y: -0.5,
-        text: `${ct('Score')}: ${cumulative.toFixed(4)}`,
-        showarrow: false, font: { color: c.text, size: 11 },
-        yref: 'paper', yanchor: 'top',
+        text: summary.join('  ·  '),
+        xref: 'paper', yref: 'paper', x: 0, y: 1, xanchor: 'left', yanchor: 'bottom',
+        showarrow: false, font: { color: c.text, size: 12 },
       }],
     }), { responsive: true, displayModeBar: false })
   }
 
+  // View "score by class": the score of every sample, one box per class, with the
+  // threshold of the model. It shows how well the sum of the terms separates the
+  // classes and on which side of the threshold the errors fall.
   async function renderDependenceChart() {
     await nextTick()
     if (!dependenceChartEl.value || !shapData.value) return
     const c = chartColors()
-    const { shapMatrix, featureNames, featureValues, sampleClasses } = shapData.value
-    const fi = shapFeatureIdx.value
-    if (fi >= featureNames.length) return
-
-    const xVals = featureValues[fi]
-    const yVals = shapMatrix[fi]
-    const classLabels = sampleClasses.map(cl => classNameFor(cl === 0 ? 0 : 1))
-    const classColors = sampleClasses.map(cl => classStyle(cl === 0 ? 0 : 1).color)
-    const classSymbols = sampleClasses.map(cl => classStyle(cl === 0 ? 0 : 1).symbol)
-
-    Plotly.newPlot(dependenceChartEl.value, [{
-      type: 'scatter',
-      mode: 'markers',
-      x: xVals,
-      y: yVals,
-      marker: { size: 6, color: classColors, symbol: classSymbols, opacity: 0.7 },
-      text: classLabels,
-      hovertemplate: `${ct('Value')}: %{x:.4f}<br>SHAP: %{y:.4f}<br>%{text}<extra></extra>`,
-    }], chartLayout({
-      xaxis: { title: featureLabel(featureNames[fi]), color: c.text, gridcolor: c.grid },
-      yaxis: { title: ct('SHAP value'), color: c.text, gridcolor: c.grid },
-      height: 350,
-      margin: { t: 10, b: 50, l: 60, r: 20 },
+    const { scores, sampleClasses, sampleNames } = shapData.value
+    const traces = shapClasses().map(cls => {
+      const columns = sampleClasses.map((cl, j) => (cl === cls ? j : -1)).filter(j => j >= 0)
+      const style = classStyle(cls)
+      return {
+        type: 'box',
+        name: `${classNameFor(cls)} (n=${columns.length})`,
+        y: columns.map(j => scores[j]),
+        text: columns.map(j => sampleNames[j]),
+        boxpoints: 'all', jitter: 0.6, pointpos: 0,
+        marker: { color: style.color, symbol: style.symbol, size: 5, opacity: 0.6 },
+        line: { color: style.color, width: 1.5 },
+        fillcolor: c.paper,
+        hovertemplate: `%{text}<br>${ct('Score')}: %{y:.4f}<extra></extra>`,
+      }
+    })
+    const threshold = bestModelThreshold()
+    Plotly.newPlot(dependenceChartEl.value, traces, chartLayout({
+      xaxis: { color: c.text },
+      yaxis: { title: { text: ct('Score'), font: { color: c.text } }, color: c.text, gridcolor: c.grid },
+      height: 380,
+      margin: { t: 20, b: 50, l: 60, r: 20 },
+      showlegend: false,
+      shapes: threshold === null ? [] : [{
+        type: 'line', xref: 'paper', yref: 'y', x0: 0, x1: 1, y0: threshold, y1: threshold,
+        line: { color: c.text, width: 1.5, dash: 'dash' },
+      }],
+      annotations: threshold === null ? [] : [{
+        text: `${ct('Threshold')}: ${threshold.toFixed(4)}`,
+        xref: 'paper', yref: 'y', x: 1, y: threshold, xanchor: 'right', yanchor: 'bottom',
+        showarrow: false, font: { color: c.text, size: 11 },
+      }],
     }), { responsive: true, displayModeBar: false })
   }
 

@@ -12,7 +12,7 @@
         <span class="collapsible-chevron" aria-hidden="true"></span>
         <span :id="titleId" class="collapsible-title"><slot name="title" /></span>
       </button>
-      <ChartHelp v-if="$slots.help"><slot name="help" /></ChartHelp>
+      <ChartHelp v-if="help" :text="help" />
     </h3>
     <div v-show="isOpen" :id="bodyId" ref="bodyEl" class="collapsible-body">
       <slot />
@@ -28,7 +28,7 @@
  * reading keeps the page short. The open/closed state is remembered per section
  * (`sid`) across visits. The content stays mounted while folded (charts keep
  * their state); when it is unfolded, the charts inside are resized to the width
- * they now have. A `help` slot adds a "?" beside the title that explains the
+ * they now have. A `help` text (Markdown) adds a "?" beside the title that explains the
  * section's chart.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -41,6 +41,8 @@ const props = defineProps({
   sid: { type: String, required: true },
   /** State before the user has chosen. */
   defaultOpen: { type: Boolean, default: true },
+  /** Explanation of the section's chart, in Markdown: adds a "?" beside the title. */
+  help: { type: String, default: '' },
 })
 
 const bodyEl = ref(null)

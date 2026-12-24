@@ -1,5 +1,7 @@
 /**
- * Compute SHAP-like feature contribution values for model interpretability.
+ * Contribution of each term of a model to the score of each sample.
+ * (Called "SHAP" in the code for historical reasons: these are plain
+ * coefficient x value products, not Shapley values.)
  *
  * SHAP value for feature i, sample j = x_value[i][j] * coefficient[i], where
  * x_value is the value as the model reads it (see `modelValues`: presence for a
@@ -8,7 +10,7 @@
  * value among its features, and the clause is named "A ∨ B".
  * This gives per-sample, per-feature contribution to the prediction score.
  */
-import { modelValues, termRows, termsFromIndices } from '../utils/modelTerms'
+import { languageFamily, modelValues, termRows, termsFromIndices } from '../utils/modelTerms'
 
 export function useShapValues() {
   /**
@@ -19,8 +21,8 @@ export function useShapValues() {
    * @param {Object} bestIndividual - from results.best_individual
    *   { features: { indexStr: coefficient }, ... }
    * @param {string[]} allFeatureNames - from results.feature_names (maps indices to names)
-   * @param {Object} [scoring] - { dataType, epsilon, zscoreStats } of the model; untransformed values without it
-   * @returns {Object} { shapMatrix, featureNames, sampleNames, sampleClasses, featureValues, featureImportance }
+   * @param {Object} [scoring] - { dataType, epsilon, zscoreStats, language } of the model; untransformed values without it
+   * @returns {Object} { shapMatrix, featureNames, sampleNames, sampleClasses, featureValues, featureImportance, scores }
    */
   function computeShapMatrix(barcodeData, bestIndividual, allFeatureNames, scoring) {
     const { matrix, feature_names: barcodeFeatures, sample_names: sampleNames, sample_classes: sampleClasses } = barcodeData
@@ -44,8 +46,24 @@ export function useShapValues() {
     })
     featureImportance.sort((a, b) => b.meanAbsShap - a.meanAbsShap)
 
+    // Score of each sample: the sum of its contributions, or for a ratio model the
+    // positive part divided by the negative part plus epsilon.
+    const ratio = languageFamily(scoring?.language) === 'ratio'
+    const eps = Number(scoring?.epsilon) > 0 ? Number(scoring.epsilon) : 1e-5
+    const scores = (sampleNames || []).map((_, j) => {
+      let positive = 0, negative = 0
+      for (const row of shapMatrix) {
+        const v = row[j] || 0
+        if (v >= 0) positive += v
+        else negative -= v
+      }
+      return ratio ? positive / (negative + eps) : positive - negative
+    })
+
     return {
       shapMatrix,
+      scores,
+      ratio,
       featureNames,
       sampleNames: sampleNames || [],
       sampleClasses: sampleClasses || [],

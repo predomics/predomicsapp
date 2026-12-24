@@ -8,6 +8,7 @@ import i18n from '../i18n/index.js'
 import { modelTerms, modelValues, termsFromIndices, termLabel, termRows, coefLabel, formatModelFormula, isOrLanguage } from '../utils/modelTerms'
 import { useShapValues } from '../composables/useShapValues'
 import ChartHelp from '../components/ChartHelp.vue'
+import { parseMarkdown } from '../utils/miniMarkdown'
 import CollapsibleSection from '../components/CollapsibleSection.vue'
 import { PARAM_DEFS } from '../data/parameterDefs'
 import { validateForm } from '../utils/paramValidation'
@@ -291,8 +292,18 @@ describe('contributions follow the data type of the model', () => {
 })
 
 describe('chart help', () => {
-  it('opens on a click on "?" and closes on Escape', async () => {
-    const wrapper = mount(ChartHelp, { global: { plugins: [i18n] }, slots: { default: 'What the chart shows' }, attachTo: document.body })
+  const text = '### What it shows\nA **map** of *values*.\nSecond line.\n\n- **Rows**: features\n- Columns: `samples`'
+
+  it('reads headings, lists, paragraphs and inline marks', () => {
+    expect(parseMarkdown(text)).toEqual([
+      { type: 'heading', inline: [{ text: 'What it shows' }] },
+      { type: 'paragraph', inline: [{ text: 'A ' }, { text: 'map', bold: true }, { text: ' of ' }, { text: 'values', italic: true }, { text: '.' }, { text: ' ' }, { text: 'Second line.' }] },
+      { type: 'list', items: [[{ text: 'Rows', bold: true }, { text: ': features' }], [{ text: 'Columns: ' }, { text: 'samples', code: true }]] },
+    ])
+  })
+
+  it('opens on a click on "?", lays the text out, and closes on Escape', async () => {
+    const wrapper = mount(ChartHelp, { global: { plugins: [i18n] }, props: { text }, attachTo: document.body })
     const button = wrapper.find('button')
     const panel = wrapper.find('.chart-help-panel')
     expect(button.attributes('aria-expanded')).toBe('false')
@@ -300,18 +311,57 @@ describe('chart help', () => {
     await button.trigger('click')
     expect(button.attributes('aria-expanded')).toBe('true')
     expect(panel.isVisible()).toBe(true)
-    expect(panel.text()).toBe('What the chart shows')
+    expect(panel.find('.chart-help-heading').text()).toBe('What it shows')
+    expect(panel.findAll('li')).toHaveLength(2)
+    expect(panel.find('strong').text()).toBe('map')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await wrapper.vm.$nextTick()
     expect(panel.isVisible()).toBe(false)
     wrapper.unmount()
   })
 
+  it('never turns the text into markup', () => {
+    const wrapper = mount(ChartHelp, { global: { plugins: [i18n] }, props: { text: '<img src=x onerror=alert(1)> **b**' } })
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.find('.chart-help-panel').text()).toContain('<img src=x')
+  })
+
   it('appears in a section only when the section has a help text', () => {
-    const options = { global: { plugins: [i18n, createPinia()] }, props: { sid: 'test.help' } }
-    const without = mount(CollapsibleSection, { ...options, slots: { title: 'Title' } })
-    const withHelp = mount(CollapsibleSection, { ...options, slots: { title: 'Title', help: 'Explained' } })
+    const options = { global: { plugins: [i18n, createPinia()] }, slots: { title: 'Title' } }
+    const without = mount(CollapsibleSection, { ...options, props: { sid: 'test.nohelp' } })
+    const withHelp = mount(CollapsibleSection, { ...options, props: { sid: 'test.help', help: 'Explained' } })
     expect(without.find('.chart-help').exists()).toBe(false)
     expect(withHelp.find('.chart-help-panel').text()).toBe('Explained')
+  })
+
+  it('has a laid-out text in both languages for every chart of the Best Model tab', () => {
+    const keys = ['metrics', 'modelCoefficients', 'featureImportanceMDA', 'coefficientDirection', 'featureContributionWaterfall', 'perSampleContributions', 'featureExplanations']
+    for (const locale of ['en', 'fr']) {
+      const help = i18n.global.getLocaleMessage(locale).results.chartHelp
+      expect(Object.keys(help).sort()).toEqual([...keys].sort())
+      for (const key of keys) {
+        const blocks = parseMarkdown(help[key])
+        expect(blocks[0].type).toBe('heading')
+        expect(blocks.some(b => b.type === 'list')).toBe(true)
+      }
+    }
+  })
+})
+
+describe('score of a sample from its contributions', () => {
+  const names = ['A', 'B']
+  const barcode = { feature_names: names, matrix: [[1, 0, 1], [1, 1, 0]], sample_names: ['s1', 's2', 's3'], sample_classes: [0, 0, 1] }
+  const model = { features: { 0: 1, 1: -1 } }
+
+  it('is the sum of the contributions for a ternary model', () => {
+    const shap = useShapValues().computeShapMatrix(barcode, model, names, { language: 'Ternary', dataType: 'prev' })
+    expect(shap.scores).toEqual([0, -1, 1])
+    expect(shap.ratio).toBe(false)
+  })
+
+  it('is positive part over negative part plus epsilon for a ratio model', () => {
+    const shap = useShapValues().computeShapMatrix(barcode, model, names, { language: 'ratio', dataType: 'prev', epsilon: 0.5 })
+    expect(shap.scores).toEqual([1 / 1.5, 0, 2])
+    expect(shap.ratio).toBe(true)
   })
 })
