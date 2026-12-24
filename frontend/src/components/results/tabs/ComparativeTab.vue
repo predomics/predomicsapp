@@ -8,7 +8,7 @@
           <input type="checkbox" :value="j.job_id" v-model="compareJobIds" />
           <span class="job-check-label">
             {{ j.name || j.job_id.slice(0, 8) }}
-            <span v-if="j.best_auc" class="job-check-auc">{{ fitMetricLabel }} {{ j.best_auc.toFixed(4) }}</span>
+            <span v-if="j.best_auc" class="job-check-auc">AUC {{ j.best_auc.toFixed(4) }}</span>
           </span>
         </label>
       </div>
@@ -32,8 +32,12 @@
                 <td class="metric-name">{{ metricLabel(m) }}</td>
                 <td v-for="d in compareData" :key="d.job_id"
                   :class="{ 'best-val': compareBestMetric(m) === d.job_id }">
-                  {{ formatMetricVal(d.best, m) }}
+                  {{ formatMetricVal(d.best, m, d) }}
                 </td>
+              </tr>
+              <tr>
+                <td class="metric-name">{{ $t('results.metricsMeasuredOn') }}</td>
+                <td v-for="d in compareData" :key="d.job_id">{{ metricsSourceLabel(d) }}</td>
               </tr>
               <tr>
                 <td class="metric-name">{{ $t('results.time') }}</td>
@@ -146,10 +150,10 @@ const {
   featureLabel,
   featureOverlapEl,
   featureUnion,
-  fitMetricLabel,
   formatDuration,
   formatMetricVal,
   metricLabel,
+  metricsSourceLabel,
   renderActiveTab,
 } = useResults()
 

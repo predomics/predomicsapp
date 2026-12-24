@@ -25,7 +25,11 @@ import { useModelBasket } from '../composables/useModelBasket'
 import { useToast } from '../composables/useToast'
 import { useConfirm } from '../composables/useConfirm'
 import { apiError, ignoreError } from '../utils/apiError'
-import { OR_SIGN, contributionBlocker, modelValues, termRows, termsFromIndices } from '../utils/modelTerms'
+import {
+  OR_SIGN, CLASSIFICATION_METRICS, coefficientOverlap, contributionBlocker, convergenceRange, isSklearnResult,
+  metricsSource, modelValues, performanceMetrics, pheromoneTimelineMatrix, predictedClass, regressionFit,
+  termRows, termsFromIndices, trackingKey,
+} from '../utils/modelTerms'
 import { LONG_TIMEOUT_MS } from '../utils/http'
 import { statusLabel, statusGlyph, isLive, normalizeJobs } from '../utils/jobStatus'
 
@@ -249,14 +253,70 @@ export function createResultsState() {
     return jobs.value.find(j => j.job_id === selectedJobId.value) || null
   })
 
-  // Regression mode detection for the selected job
-  const isRegressionJob = computed(() => {
-    return fullResults.value?.regression === true
+  // Regression mode detection for the selected job. The worker stores an object
+  // ({ fit_function, best_fit }) under `regression`, not a boolean.
+  const isRegressionJob = computed(() => regressionFit(fullResults.value) !== null)
+
+  /**
+   * Name of the measure the models of a job are ranked on: "AUC", or for a
+   * regression job its fit function, e.g. "Fit (Spearman correlation)".
+   * `results` is a job's results, or a basket item.
+   */
+  function metricNameFor(results) {
+    const fn = regressionFit(results)
+    if (!fn) return 'AUC'
+    // the engine maximises the opposite of the RMSE
+    if (fn === 'rmse') return t('charts.fitOf', { metric: '−RMSE' })
+    const key = `params.general.fit.opt.${fn}`
+    return te(key) ? t('charts.fitOf', { metric: t(key) }) : ct('Fit')
+  }
+  const fitMetricLabel = computed(() => metricNameFor(fullResults.value))
+
+  /** Headline performance of the selected job: fit of the best model for a regression job, else its AUC. */
+  const bestPerformance = computed(() => {
+    const value = isRegressionJob.value
+      ? detail.value?.best_individual?.fit ?? fullResults.value?.regression?.best_fit
+      : detail.value?.best_auc
+    return typeof value === 'number' ? value : null
   })
-  const fitMetricLabel = computed(() => {
-    if (!isRegressionJob.value) return 'AUC'
-    return t('results.correlation')
-  })
+
+  /** Where a job's metrics were measured, for display: "training" or "CV mean". */
+  function metricsSourceLabel(results) {
+    return metricsSource(results) === 'cv' ? ct('CV mean') : ct('training')
+  }
+
+  // Whether the selected job was trained on swapped labels (option "inverse
+  // classes"), from the job's configuration; null until known.
+  const inverseClasses = ref(null)
+  async function loadInverseClasses() {
+    if (inverseClasses.value !== null) return
+    const jid = selectedJobId.value
+    try {
+      const { data } = await api.analysis.jobConfig(route.params.id, jid, { silentError: true })
+      if (jid === selectedJobId.value) inverseClasses.value = !!data?.config?.data?.inverse_classes
+    } catch (e) {
+      ignoreError(e) // the views then leave out what depends on it
+    }
+  }
+
+  /**
+   * "A higher score predicts <class>", in the class names of the data file, or
+   * '' when it cannot be told (regression job, configuration not loaded).
+   */
+  function scoreDirectionHint() {
+    if (inverseClasses.value === null || isRegressionJob.value) return ''
+    return t('charts.higherScorePredicts', { name: classNameFor(predictedClass(1, 0, inverseClasses.value)) })
+  }
+
+  /**
+   * Bookmark a model of the selected job. A regression model keeps the name of
+   * its fit function: the basket mixes jobs and has no other way to know what
+   * its `fit` measures.
+   */
+  function toggleBasketModel(jobId, jobName, individual) {
+    const fn = regressionFit(fullResults.value)
+    return toggleBasket(jobId, jobName, fn ? { ...individual, metrics: { ...individual.metrics, fit_function: fn } } : individual)
+  }
 
   const failedJobLog = ref('')
 
@@ -720,16 +780,31 @@ export function createResultsState() {
     if (compareData.value.length < 2) return null
     const numericMetrics = ['auc', 'fit', 'accuracy', 'sensitivity', 'specificity']
     if (!numericMetrics.includes(metric)) return null
+    // `fit` is comparable only between jobs that optimise the same kind of measure
+    const kinds = new Set(compareData.value.map(d => regressionFit(d) || 'classification'))
+    if (metric === 'fit' && kinds.size > 1) return null
     let bestId = null, bestVal = -Infinity
     for (const d of compareData.value) {
+      if (!metricApplies(d, metric)) continue
       const v = d.best?.[metric] ?? d.best_individual?.[metric]
       if (v != null && v > bestVal) { bestVal = v; bestId = d.job_id || d.jobId }
     }
     return bestId
   }
 
-  function formatMetricVal(best, metric) {
-    if (!best) return '—'
+  /**
+   * False for a figure that means nothing for a job: classification metrics of
+   * a regression job (the engine leaves them at 0), `k` of a scikit-learn job
+   * (the number of features listed, not a model size).
+   */
+  function metricApplies(results, metric) {
+    if (regressionFit(results)) return !CLASSIFICATION_METRICS.includes(metric) && metric !== 'threshold'
+    if (isSklearnResult(results)) return metric !== 'k'
+    return true
+  }
+
+  function formatMetricVal(best, metric, results) {
+    if (!best || (results && !metricApplies(results, metric))) return '—'
     const v = best[metric]
     if (v == null) return '—'
     if (typeof v === 'number') return v.toFixed(4)
@@ -739,8 +814,16 @@ export function createResultsState() {
   const bestMetrics = computed(() => {
     if (!detail.value?.best_individual) return {}
     const b = detail.value.best_individual
+    if (isRegressionJob.value) {
+      return {
+        [fitMetricLabel.value]: b.fit,
+        [ct('Language')]: b.language,
+        [ct('Data type')]: b.data_type,
+        [ct('Epoch')]: b.epoch,
+      }
+    }
     return {
-      [isRegressionJob.value ? fitMetricLabel.value : 'AUC']: b.auc,
+      AUC: b.auc,
       [ct('Fit')]: b.fit,
       [ct('Accuracy')]: b.accuracy,
       [ct('Sensitivity')]: b.sensitivity,
@@ -848,11 +931,12 @@ export function createResultsState() {
   const convergenceSummary = computed(() => {
     const g = generationTracking.value
     if (!g.length) return ''
-    const metric = isRegressionJob.value ? fitMetricLabel.value : 'AUC'
+    const metric = fitMetricLabel.value
+    const key = trackingKey(fullResults.value)
     const fmt = v => (typeof v === 'number' ? v.toFixed(3) : '—')
     const first = g[0], last = g[g.length - 1]
-    const base = t('results.summaryConvergence', { n: g.length, metric, from: fmt(first.best_auc), to: fmt(last.best_auc) })
-    return last.best_auc_test != null ? `${base} ${t('results.summaryConvergenceTest', { metric, value: fmt(last.best_auc_test) })}` : base
+    const base = t('results.summaryConvergence', { n: g.length, metric, from: fmt(first[key]), to: fmt(last[key]) })
+    return !isRegressionJob.value && last.best_auc_test != null ? `${base} ${t('results.summaryConvergenceTest', { metric, value: fmt(last.best_auc_test) })}` : base
   })
 
   const complexitySummary = computed(() => {
@@ -870,17 +954,25 @@ export function createResultsState() {
   })
 
   // ---------------------------------------------------------------------------
+  /** `{ range }` for an axis, or nothing (autorange) when there is no range to set. */
+  function rangeOf(range) {
+    return range ? { range } : {}
+  }
+
   async function renderConvergenceChart() {
     await nextTick()
     if (!convergenceChartEl.value || generationTracking.value.length === 0) return
 
     const c = chartColors()
     const gens = generationTracking.value.map(g => g.generation)
-    const trainAuc = generationTracking.value.map(g => g.best_auc)
-    const hasTest = generationTracking.value.some(g => g.best_auc_test != null)
+    // a regression job has no AUC: its curve is the fit, and no test AUC is computed
+    const regression = isRegressionJob.value
+    const key = trackingKey(fullResults.value)
+    const trainAuc = generationTracking.value.map(g => g[key])
+    const hasTest = !regression && generationTracking.value.some(g => g.best_auc_test != null)
     const testAuc = hasTest ? generationTracking.value.map(g => g.best_auc_test) : null
 
-    const metricName = isRegressionJob.value ? fitMetricLabel.value : 'AUC'
+    const metricName = fitMetricLabel.value
     const traces = [{
       x: gens, y: trainAuc, name: t('charts.trainMetric', { metric: metricName }), type: 'scatter', mode: 'lines+markers',
       line: { color: c.class0, width: 2 }, marker: { size: 4 },
@@ -895,7 +987,7 @@ export function createResultsState() {
     const allValues = [...trainAuc, ...(testAuc || [])]
     Plotly.newPlot(convergenceChartEl.value, traces, chartLayout({
       xaxis: { title: { text: ct('Generation'), font: { color: c.text } }, dtick: Math.max(1, Math.floor(gens.length / 10)), gridcolor: c.grid, color: c.text },
-      yaxis: { title: { text: metricName, font: { color: c.text } }, range: [Math.max(0, Math.min(...allValues) - 0.05), Math.min(1, Math.max(...allValues) + 0.02)], gridcolor: c.grid, color: c.text },
+      yaxis: { title: { text: metricName, font: { color: c.text } }, ...rangeOf(convergenceRange(allValues, !regression)), gridcolor: c.grid, color: c.text },
       legend: { orientation: 'h', y: 1.12, font: { color: c.text } },
       height: 280,
       margin: { t: 20, b: 50, l: 60, r: 20 },
@@ -926,16 +1018,16 @@ export function createResultsState() {
 
   async function renderFitEvolutionChart() {
     await nextTick()
-    if (!fitEvolutionChartEl.value || generationTracking.value.length === 0) return
+    // not drawn for a regression job: there is no AUC to set against the fit
+    if (!fitEvolutionChartEl.value || generationTracking.value.length === 0 || isRegressionJob.value) return
 
     const c = chartColors()
     const gens = generationTracking.value.map(g => g.generation)
     const fits = generationTracking.value.map(g => g.best_fit)
     const aucs = generationTracking.value.map(g => g.best_auc)
 
-    const aucLabel = isRegressionJob.value ? fitMetricLabel.value : 'AUC'
     Plotly.newPlot(fitEvolutionChartEl.value, [
-      { x: gens, y: aucs, name: aucLabel, type: 'scatter', mode: 'lines', line: { color: c.class0, width: 2 } },
+      { x: gens, y: aucs, name: 'AUC', type: 'scatter', mode: 'lines', line: { color: c.class0, width: 2 } },
       { x: gens, y: fits, name: ct('Fit'), type: 'scatter', mode: 'lines', line: { color: c.warn, width: 2, dash: 'dot' } },
     ], chartLayout({
       xaxis: { title: { text: ct('Generation'), font: { color: c.text } }, dtick: Math.max(1, Math.floor(gens.length / 10)), gridcolor: c.grid, color: c.text },
@@ -999,11 +1091,12 @@ export function createResultsState() {
 
   async function renderRadarChart() {
     await nextTick()
-    if (!radarChartEl.value || !detail.value?.best_individual) return
+    // a regression job has one measure, shown in the table: nothing to spread on a radar
+    if (!radarChartEl.value || !detail.value?.best_individual || isRegressionJob.value) return
 
     const c = chartColors()
     const b = detail.value.best_individual
-    const categories = [isRegressionJob.value ? fitMetricLabel.value : 'AUC', ct('Accuracy'), ct('Sensitivity'), ct('Specificity')]
+    const categories = ['AUC', ct('Accuracy'), ct('Sensitivity'), ct('Specificity')]
     const values = [b.auc, b.accuracy, b.sensitivity, b.specificity]
 
     Plotly.newPlot(radarChartEl.value, [{
@@ -1159,9 +1252,10 @@ export function createResultsState() {
       const pid = route.params.id
       const b = detail.value.best_individual
       const featureNames = Object.entries(b.features).map(([idx]) => featureName(parseInt(idx)))
-      const { data } = await api.dataExplore.barcode(pid, {
-        params: { features: featureNames.join(','), max_samples: 200 }
-      })
+      const [{ data }] = await Promise.all([
+        api.dataExplore.barcode(pid, { params: { features: featureNames.join(','), max_samples: 200 } }),
+        loadInverseClasses(),
+      ])
       if (contributionsBlocked(data)) return
       // Contribution of a term = its coefficient x its value as the model reads it
       // (presence for a prevalence model, ln for a log model...); the value of a
@@ -1203,6 +1297,9 @@ export function createResultsState() {
       xref: 'x', yref: 'paper', x: (start + edges[g + 1] - 1) / 2, y: 1, yanchor: 'bottom',
       showarrow: false, font: { color: c.text, size: 12 },
     })).filter((a, g) => edges[g + 1] > edges[g]) : []
+    // Class names are those of the data file; which of them a positive
+    // contribution points to depends on the job's "inverse classes" option.
+    const direction = scoreDirectionHint()
     Plotly.newPlot(contributionHeatmapEl.value, [{
       type: 'heatmap',
       z: matrix,
@@ -1212,7 +1309,7 @@ export function createResultsState() {
       colorscale: c.diverging,
       zmid: 0,
       colorbar: { title: { text: ct('Contribution'), side: 'right' }, thickness: 12 },
-      hovertemplate: `${ct('Sample')}: %{x}<br>${ct('Feature')}: %{y}<br>${ct('Contribution')}: %{z:.4f}<extra></extra>`,
+      hovertemplate: `${ct('Sample')}: %{x}<br>${ct('Feature')}: %{y}<br>${ct('Contribution')}: %{z:.4f}${direction ? `<br>${direction}` : ''}<extra></extra>`,
     }], chartLayout({
       xaxis: {
         title: { text: ct('Samples, grouped by class'), font: { color: c.text } },
@@ -1247,9 +1344,10 @@ export function createResultsState() {
       const pid = route.params.id
       const b = detail.value.best_individual
       const fNames = Object.entries(b.features).map(([idx]) => featureName(parseInt(idx)))
-      const { data } = await api.dataExplore.barcode(pid, {
-        params: { features: fNames.join(','), max_samples: 500 }
-      })
+      const [{ data }] = await Promise.all([
+        api.dataExplore.barcode(pid, { params: { features: fNames.join(','), max_samples: 500 } }),
+        loadInverseClasses(),
+      ])
       if (contributionsBlocked(data)) return
       const allFeatureNames = detail.value.feature_names || fullResults.value?.feature_names || []
       shapData.value = computeShapMatrix(data, b, allFeatureNames, bestModelScoring())
@@ -1305,15 +1403,16 @@ export function createResultsState() {
         hovertemplate: `%{y}<br>${classNameFor(cls)}: %{x:.4f}<extra></extra>`,
       }
     })
+    const direction = scoreDirectionHint()
     Plotly.newPlot(beeswarmChartEl.value, traces, chartLayout({
       barmode: 'group',
       xaxis: {
-        title: { text: ct('Mean contribution to the score'), font: { color: c.text } },
+        title: { text: direction ? `${ct('Mean contribution to the score')}<br>${direction}` : ct('Mean contribution to the score'), font: { color: c.text } },
         color: c.text, gridcolor: c.grid, zeroline: true, zerolinecolor: c.text, zerolinewidth: 1,
       },
       yaxis: { color: c.text, automargin: true },
-      height: Math.max(300, ordered.length * 40 + 110),
-      margin: { t: 10, b: 50, l: 180, r: 20 },
+      height: Math.max(300, ordered.length * 40 + 130),
+      margin: { t: 10, b: 70, l: 180, r: 20 },
       showlegend: true,
       legend: { orientation: 'h', y: 1.08, font: { color: c.text } },
     }), { responsive: true, displayModeBar: false })
@@ -1352,7 +1451,11 @@ export function createResultsState() {
     const summary = [`${ct('Score')}: ${Number(score).toFixed(4)}`]
     if (threshold !== null) {
       summary.push(`${ct('Threshold')}: ${threshold.toFixed(4)}`)
-      summary.push(`${ct('Predicted')}: ${classNameFor(score >= threshold ? 1 : 0)}`)
+      // in the labels of the data file, like the real class next to it; left out
+      // while the job's label convention is not known
+      if (inverseClasses.value !== null) {
+        summary.push(`${ct('Predicted')}: ${classNameFor(predictedClass(score, threshold, inverseClasses.value))}`)
+      }
     }
     if (sampleClasses[si] !== undefined) summary.push(`${ct('Class')}: ${classNameFor(sampleClasses[si])}`)
 
@@ -1431,8 +1534,10 @@ export function createResultsState() {
     })
     const threshold = bestModelThreshold()
     if (threshold !== null) {
+      // the legend says which class the model predicts above the line
+      const direction = scoreDirectionHint()
       traces.push({
-        type: 'scatter', mode: 'lines', name: `${ct('Threshold')}: ${threshold.toFixed(4)}`, x: [null], y: [null],
+        type: 'scatter', mode: 'lines', name: `${ct('Threshold')}: ${threshold.toFixed(4)}${direction ? ` (${direction})` : ''}`, x: [null], y: [null],
         line: { color: c.text, width: 1.5, dash: 'dash' }, hoverinfo: 'skip',
       })
     }
@@ -1532,12 +1637,14 @@ export function createResultsState() {
     if (!metricsByTypeEl.value || filteredPopulation.value.length === 0) return
 
     const c = chartColors()
-    // Group metric by language
+    // Group metric by language (the fit for a regression job, whose AUC is not computed)
+    const regression = isRegressionJob.value
+    const perfKey = regression ? 'fit' : 'auc'
     const byLang = {}
     for (const ind of filteredPopulation.value) {
       const lang = ind.metrics?.language || 'unknown'
       if (!byLang[lang]) byLang[lang] = []
-      if (ind.metrics?.auc != null) byLang[lang].push(ind.metrics.auc)
+      if (ind.metrics?.[perfKey] != null) byLang[lang].push(ind.metrics[perfKey])
     }
 
     const languages = Object.keys(byLang).sort()
@@ -1558,7 +1665,7 @@ export function createResultsState() {
     }))
 
     Plotly.newPlot(metricsByTypeEl.value, traces, chartLayout({
-      yaxis: { title: { text: isRegressionJob.value ? fitMetricLabel.value : 'AUC', font: { color: c.text } }, range: [0, 1.05], gridcolor: c.grid, color: c.text },
+      yaxis: { title: { text: fitMetricLabel.value, font: { color: c.text } }, ...rangeOf(regression ? null : [0, 1.05]), gridcolor: c.grid, color: c.text },
       xaxis: { color: c.text },
       height: 300,
       margin: { t: 20, b: 50, l: 50, r: 20 },
@@ -1575,7 +1682,7 @@ export function createResultsState() {
 
     if (sortedFeatures.length === 0) return
 
-    // predomicspkg heatmap gradient: deepskyblue1 → white → firebrick1 (with transparency)
+    // signed scale: +1 has the colour of the "positive" bars of the prevalence chart
     const colorscale = c.divergingSoft
 
     // Prevalence annotations on right
@@ -1654,13 +1761,14 @@ export function createResultsState() {
     if (!popMetricsEl.value || filteredPopulation.value.length === 0) return
 
     const c = chartColors()
-    const metricNames = ['auc', 'accuracy', 'sensitivity', 'specificity']
+    const regression = isRegressionJob.value
+    const metricNames = performanceMetrics(fullResults.value)
     const colors = [c.class0Light, c.class1Light, c.accent, c.warn]
 
     const traces = metricNames.map((m, i) => ({
       type: 'violin',
       y: filteredPopulation.value.map(ind => ind.metrics[m]).filter(v => v != null),
-      name: m.charAt(0).toUpperCase() + m.slice(1),
+      name: m === 'fit' ? fitMetricLabel.value : m.charAt(0).toUpperCase() + m.slice(1),
       line: { color: colors[i] },
       fillcolor: colors[i] + '33',
       points: 'all',
@@ -1672,7 +1780,7 @@ export function createResultsState() {
     }))
 
     Plotly.newPlot(popMetricsEl.value, traces, chartLayout({
-      yaxis: { title: { text: ct('Value'), font: { color: c.text } }, range: [0, 1.05], gridcolor: c.grid, color: c.text },
+      yaxis: { title: { text: ct('Value'), font: { color: c.text } }, ...rangeOf(regression ? null : [0, 1.05]), gridcolor: c.grid, color: c.text },
       xaxis: { color: c.text },
       height: 350,
       margin: { t: 20, b: 50, l: 50, r: 20 },
@@ -1833,7 +1941,7 @@ export function createResultsState() {
     const b = detail.value.best_individual
     const j = juryData.value
     const metricNames = ['auc', 'accuracy', 'sensitivity', 'specificity']
-    const labels = [isRegressionJob.value ? fitMetricLabel.value : 'AUC', ct('Accuracy'), ct('Sensitivity'), ct('Specificity')]
+    const labels = ['AUC', ct('Accuracy'), ct('Sensitivity'), ct('Specificity')]
 
     const traces = [
       {
@@ -2612,23 +2720,30 @@ export function createResultsState() {
     if (!comparisonBarEl.value || compareData.value.length < 2) return
 
     const c = chartColors()
-    const metricNames = ['auc', 'accuracy', 'sensitivity', 'specificity']
-    const labels = [isRegressionJob.value ? fitMetricLabel.value : 'AUC', ct('Accuracy'), ct('Sensitivity'), ct('Specificity')]
+    const metricText = { auc: 'AUC', accuracy: ct('Accuracy'), sensitivity: ct('Sensitivity'), specificity: ct('Specificity') }
 
+    // Each job brings its own measures: a regression job has only its fit, under
+    // its own name. The legend says where the figures of a job were measured
+    // (training data, or the mean over the folds of a cross-validated
+    // scikit-learn job): they share the axis but are not the same thing.
     const traces = compareData.value.map((job, i) => {
       const col = jobColor(i)
+      const metricNames = performanceMetrics(job)
+      const source = metricsSourceLabel(job)
       return {
         type: 'bar',
-        name: jobLabel(job.jobId),
-        x: labels,
+        name: `${jobLabel(job.jobId)} (${source})`,
+        x: metricNames.map(m => (m === 'fit' ? metricNameFor(job) : metricText[m])),
         y: metricNames.map(m => job.best_individual?.[m] ?? 0),
         marker: { color: withAlpha(col, 0.35), line: { color: col, width: 1.5 } },
+        hovertemplate: `%{x}: %{y:.4f}<br>${ct('Measured on')}: ${source}<extra>${jobLabel(job.jobId)}</extra>`,
       }
     })
+    const bounded = compareData.value.every(job => !regressionFit(job))
 
     Plotly.newPlot(comparisonBarEl.value, traces, chartLayout({
       barmode: 'group',
-      yaxis: { title: { text: ct('Value'), font: { color: c.text } }, range: [0, 1.05], gridcolor: c.grid, color: c.text },
+      yaxis: { title: { text: ct('Value'), font: { color: c.text } }, ...rangeOf(bounded ? [0, 1.05] : null), gridcolor: c.grid, color: c.text },
       xaxis: { color: c.text },
       height: 320,
       legend: { orientation: 'h', y: 1.12, font: { color: c.text } },
@@ -2641,21 +2756,27 @@ export function createResultsState() {
     if (!comparisonConvergenceEl.value || compareData.value.length < 2) return
 
     const c = chartColors()
+    // The measure is decided job by job; when the jobs do not share it, each
+    // curve is named with its own and the axis is a plain "Value".
+    const metricNames = compareData.value.map(job => metricNameFor(job))
+    const mixed = new Set(metricNames).size > 1
     const traces = compareData.value.map((job, i) => {
       const gt = job.generation_tracking || []
+      const key = trackingKey(job)
       return {
         x: gt.map(g => g.generation),
-        y: gt.map(g => g.best_auc),
-        name: jobLabel(job.jobId),
+        y: gt.map(g => g[key]),
+        name: mixed ? `${jobLabel(job.jobId)} (${metricNames[i]})` : jobLabel(job.jobId),
         type: 'scatter', mode: 'lines+markers',
         line: { color: jobColor(i), width: 2, dash: JOB_DASHES[i % JOB_DASHES.length] },
         marker: { size: 4 },
+        hovertemplate: `${ct('Generation')} %{x}<br>${metricNames[i]}: %{y:.4f}<br>${ct('Measured on')}: ${metricsSourceLabel(job)}<extra>${jobLabel(job.jobId)}</extra>`,
       }
     })
 
     Plotly.newPlot(comparisonConvergenceEl.value, traces, chartLayout({
       xaxis: { title: { text: ct('Generation'), font: { color: c.text } }, gridcolor: c.grid, color: c.text },
-      yaxis: { title: { text: isRegressionJob.value ? t('charts.bestMetric', { metric: fitMetricLabel.value }) : t('charts.bestMetric', { metric: 'AUC' }), font: { color: c.text } }, gridcolor: c.grid, color: c.text },
+      yaxis: { title: { text: mixed ? ct('Value') : t('charts.bestMetric', { metric: metricNames[0] }), font: { color: c.text } }, gridcolor: c.grid, color: c.text },
       legend: { orientation: 'h', y: 1.12, font: { color: c.text } },
       height: 300,
       margin: { t: 30, b: 50, l: 60, r: 20 },
@@ -2668,36 +2789,21 @@ export function createResultsState() {
 
     const c = chartColors()
 
-    // Collect features from each job's best individual
-    const jobFeatures = compareData.value.map(job => {
-      const b = job.best_individual || {}
-      const fnames = job.feature_names || []
-      const feats = {}
-      for (const [idx, coef] of Object.entries(b.features || {})) {
-        const name = fnames[parseInt(idx)] || `f_${idx}`
-        feats[name] = parseInt(coef)
-      }
-      return feats
-    })
+    // Coefficients of each job's best model. A scikit-learn job has none: the
+    // features it lists (its most important ones) get a neutral mark, no sign.
+    const { features: allFeatures, z: matrix, unsigned } = coefficientOverlap(compareData.value)
+    const xLabels = compareData.value.map(j => jobLabel(j.jobId))
+    const yLabels = allFeatures.map(n => featureLabel(n))
+    const unsignedText = ct('Feature used, no sign (importance)')
 
-    // Union of all features
-    const allFeatures = [...new Set(jobFeatures.flatMap(f => Object.keys(f)))]
-    allFeatures.sort()
-
-    // Build matrix
-    const matrix = allFeatures.map(fname =>
-      jobFeatures.map(jf => jf[fname] || 0)
-    )
-
-    // predomicspkg heatmap gradient: deepskyblue1 → white → firebrick1 (transparent + fine grid)
     const colorscale = c.divergingSoft
 
-    Plotly.newPlot(featureOverlapEl.value, [{
+    const traces = [{
       type: 'heatmap',
       z: matrix,
       ...signCells(matrix),
-      x: compareData.value.map(j => jobLabel(j.jobId)),
-      y: allFeatures.map(n => featureLabel(n)),
+      x: xLabels,
+      y: yLabels,
       colorscale,
       zmin: -1, zmax: 1,
       showscale: true,
@@ -2708,11 +2814,24 @@ export function createResultsState() {
       xgap: 1,
       ygap: 1,
       hovertemplate: `%{y}<br>${ct('Job')} %{x}: %{z}<extra></extra>`,
-    }], chartLayout({
+    }]
+    if (unsigned.length) {
+      traces.push({
+        type: 'scatter', mode: 'markers', name: unsignedText,
+        x: unsigned.map(u => xLabels[u.job]),
+        y: unsigned.map(u => yLabels[u.feature]),
+        marker: { symbol: 'circle', size: 9, color: c.neutral, line: { color: c.text, width: 1 } },
+        hovertemplate: `%{y}<br>${ct('Job')} %{x}: ${unsignedText}<extra></extra>`,
+      })
+    }
+
+    Plotly.newPlot(featureOverlapEl.value, traces, chartLayout({
       xaxis: { title: { text: ct('Job'), font: { color: c.text } }, color: c.text },
       yaxis: { automargin: true, color: c.text },
       height: Math.max(250, allFeatures.length * 22 + 80),
-      margin: { t: 20, b: 50, l: 180, r: 60 },
+      margin: { t: unsigned.length ? 40 : 20, b: 50, l: 180, r: 60 },
+      showlegend: unsigned.length > 0,
+      legend: { orientation: 'h', y: 1, yanchor: 'bottom', x: 0, font: { color: c.text } },
     }), { responsive: true, displayModeBar: false })
   }
 
@@ -3067,6 +3186,7 @@ export function createResultsState() {
         pheromoneData.value = raw.pheromone || null
         contributionData.value = null
         shapData.value = null
+        inverseClasses.value = null
         // Reset filters for new job
         selectedLanguages.value = []
         selectedDataTypes.value = []
@@ -3178,21 +3298,23 @@ export function createResultsState() {
     await nextTick()
     if (!basketMetricsChartEl.value || basketItems.value.length < 2) return
     const c = chartColors()
-    const metricNames = ['auc', 'accuracy', 'sensitivity', 'specificity']
-    const labels = [isRegressionJob.value ? fitMetricLabel.value : 'AUC', ct('Accuracy'), ct('Sensitivity'), ct('Specificity')]
+    const metricText = { auc: 'AUC', accuracy: ct('Accuracy'), sensitivity: ct('Sensitivity'), specificity: ct('Specificity') }
+    // decided model by model: the basket can hold models of regression and of classification jobs
     const traces = basketItems.value.map((item, i) => {
       const col = jobColor(i)
+      const metricNames = performanceMetrics(item)
       return {
         type: 'bar',
         name: `${item.jobName} #${item.rank + 1}`,
-        x: labels,
+        x: metricNames.map(m => (m === 'fit' ? metricNameFor(item) : metricText[m])),
         y: metricNames.map(m => item.metrics?.[m] ?? 0),
         marker: { color: col + '59', line: { color: col, width: 1.5 } },
       }
     })
+    const bounded = basketItems.value.every(item => !regressionFit(item))
     Plotly.newPlot(basketMetricsChartEl.value, traces, chartLayout({
       barmode: 'group',
-      yaxis: { title: { text: ct('Value'), font: { color: c.text } }, range: [0, 1.05], gridcolor: c.grid, color: c.text },
+      yaxis: { title: { text: ct('Value'), font: { color: c.text } }, ...rangeOf(bounded ? [0, 1.05] : null), gridcolor: c.grid, color: c.text },
       xaxis: { color: c.text },
       height: 350,
       legend: { orientation: 'h', y: 1.15, font: { color: c.text, size: 10 } },
@@ -3460,38 +3582,24 @@ export function createResultsState() {
     const c = chartColors()
     const textColor = c.text
 
-    // Build feature set from all snapshots
-    const featureSet = new Map()
-    for (const snap of timeline) {
-      for (const f of snap.top_features) {
-        if (!featureSet.has(f.feature)) featureSet.set(f.feature, featureSet.size)
-      }
-    }
-    const featureNames = [...featureSet.keys()].slice(0, 30)
-    const iterations = timeline.map(s => s.iteration)
-
-    // Build z matrix: features × iterations
-    const z = featureNames.map(fname => {
-      return iterations.map((_, i) => {
-        const snap = timeline[i]
-        const f = snap.top_features.find(t => t.feature === fname)
-        return f ? f.tau_pos + f.tau_neg : 0
-      })
-    })
+    // Rows: the features that end with the most pheromone, strongest at the top.
+    // A snapshot lists only its own top features: elsewhere the cell is empty.
+    const { features: featureNames, iterations, z } = pheromoneTimelineMatrix(timeline, 30)
 
     Plotly.react(pheromoneTimelineEl.value, [{
       type: 'heatmap',
       z,
       x: iterations,
       y: featureNames,
-      colorscale: c.sequentialWarm,
-      reversescale: true,
+      // more pheromone = more contrast with the page; empty cells show the page itself
+      colorscale: c.scaleDensity,
+      hoverongaps: false,
       colorbar: { title: { text: 'τ total', font: { color: textColor } }, tickfont: { color: textColor } },
       hovertemplate: `%{y}<br>${ct('Iteration')} %{x}: τ=%{z:.3f}<extra></extra>`,
     }], {
       title: { text: ct('Pheromone Evolution (top 30 features)'), font: { color: textColor, size: 14 } },
       xaxis: { title: { text: ct('Iteration'), font: { color: textColor } }, tickfont: { color: textColor } },
-      yaxis: { tickfont: { color: textColor, size: 10 }, automargin: true },
+      yaxis: { tickfont: { color: textColor, size: 10 }, automargin: true, autorange: 'reversed' },
       height: Math.max(400, featureNames.length * 18 + 80),
       margin: { l: 200, r: 30, t: 40, b: 50 },
       paper_bgcolor: c.transparent,
@@ -3909,6 +4017,7 @@ export function createResultsState() {
     filteredPopulation,
     findDuplicates,
     fitEvolutionChartEl,
+    bestPerformance,
     fitMetricLabel,
     flamegraphColors,
     forceChartEl,
@@ -3964,6 +4073,7 @@ export function createResultsState() {
     loadingPopPcoa,
     logFact,
     metricLabel,
+    metricsSourceLabel,
     metricsByTypeEl,
     moduleFilterData,
     moduleFilteredIndices,
@@ -4081,7 +4191,7 @@ export function createResultsState() {
     themeStore,
     timingData,
     toast,
-    toggleBasket,
+    toggleBasket: toggleBasketModel,
     toggleBasketExpand,
     toggleExpand,
     toggleJobSort,

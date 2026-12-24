@@ -761,12 +761,13 @@ async def get_stability_analysis(
     if not results:
         raise HTTPException(status_code=404, detail="Results not found")
 
+    from ..services import stability
+
     # Fast path: serve pre-computed stability data
     if "stability" in results:
-        return results["stability"]
+        return stability.normalize_stability(results["stability"])
 
     # Fallback: compute on-demand for legacy results without pre-computed data
-    from ..services import stability
 
     population = results.get("population", [])
     feature_names = results.get("feature_names", [])

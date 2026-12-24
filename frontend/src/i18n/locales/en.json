@@ -260,7 +260,6 @@
     "rNotebook": "R Notebook (.Rmd)",
     "bestAuc": "Best AUC",
     "fitMetric": "Fit metric",
-    "correlation": "Correlation",
     "featuresK": "Features (k)",
     "time": "Time",
     "generations": "Generations",
@@ -673,7 +672,10 @@
       "fbmExpertPop": "### What the table shows\nThe mean performance of the family of best models (FBM), the models that are statistically as good as the best one, on the training and on the test data.\n- **Rows**: AUC, accuracy, sensitivity, specificity.\n- **Columns**: training, then test.\n### How to read it\n- **Test close to training**: the family generalises.\n- Compare with the jury above: it tells whether voting does better than an average model of the family."
     },
     "contributionNeedsZscore": "This z-score model was saved without the training mean and standard deviation of its features, so its contributions cannot be computed. Run the job again to get them.",
-    "contributionMissingFeatures": "Contributions cannot be computed: values are available for only {got} of the {expected} features of the model."
+    "contributionMissingFeatures": "Contributions cannot be computed: values are available for only {got} of the {expected} features of the model.",
+    "metricsMeasuredOn": "Metrics measured on",
+    "stabNoPairs": "No sparsity level has two models: the stability indices cannot be computed.",
+    "stabSingleModelLevels": "Levels with a single model have no stability index: the curves are interrupted there."
   },
   "meta": {
     "title": "Multi-Cohort Meta-Analysis",
@@ -835,12 +837,13 @@
     "axis": {
       "prevalencePct": "Prevalence (%)",
       "meanDifference": "Mean difference ({a} − {b})",
-      "negLogSignificance": "−log10(significance)",
       "class": "Class",
       "feature": "Feature"
     },
     "ci95For": "95% CI – {name}",
-    "classHeatmapTitle": "Class mean heatmap ({transform}, row-centered, p95 scale)"
+    "classHeatmapTitle": "Class mean heatmap ({transform}, row-centered, p95 scale)",
+    "volcanoNotShown": "{hidden} of {total} features are not shown: the filter did not keep them, and the engine returns no significance value for features it does not keep.",
+    "fbmNoSampleCount": "the results do not give the number of samples"
   },
   "parameters": {
     "loadTemplate": "Load Template:",
@@ -2119,7 +2122,6 @@
     "negativeMinus1": "Negative (-1)",
     "negativeTauMinus": "Negative (τ−)",
     "negative": "Negative",
-    "notSignificant": "Not significant",
     "obsExp": "Obs/Exp",
     "penalizedFitness": "Penalized fitness",
     "pheromoneTau": "Pheromone (τ)",
@@ -2204,7 +2206,17 @@
     "testData": "Test data",
     "trainingData": "Training data",
     "abstention": "Abstention",
-    "trainingSamplesGroupedByClass": "Training samples, grouped by class"
+    "trainingSamplesGroupedByClass": "Training samples, grouped by class",
+    "log10Bf": "{'|'}log10 BF{'|'}",
+    "minusLog10RawP": "−log10(raw p)",
+    "selectionThreshold": "Selection threshold",
+    "largestRawPAmongKeptFeatures": "Largest raw p among kept features",
+    "fitOf": "Fit ({metric})",
+    "higherScorePredicts": "a higher score predicts {name}",
+    "cvMean": "CV mean",
+    "training": "training",
+    "measuredOn": "Measured on",
+    "featureUsedNoSignImportance": "Feature used, no sign (importance)"
   },
   "notify": {
     "jobCompletedTitle": "Job completed",

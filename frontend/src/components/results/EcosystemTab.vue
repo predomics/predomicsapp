@@ -170,6 +170,20 @@
       <div v-if="externalNetworkData" class="eco-chart-wrap">
         <div ref="externalChartEl" class="eco-chart"></div>
       </div>
+      <div v-if="externalNetworkData" class="eco-external-legend">
+        <span class="eco-legend-item">
+          <span class="eco-edge-swatch" :style="{ borderTopColor: chartColors().edge }"></span>
+          {{ ct('Positive') }} ({{ externalEdgeCounts.positive }})
+        </span>
+        <span class="eco-legend-item">
+          <span class="eco-edge-swatch eco-edge-swatch-dashed" :style="{ borderTopColor: chartColors().edgeNegative }"></span>
+          {{ ct('Negative') }} ({{ externalEdgeCounts.negative }})
+        </span>
+        <span v-if="externalFbmCount > 0" class="eco-legend-item">
+          <span class="eco-fbm-swatch" :style="{ backgroundColor: chartColors().highlight, borderColor: chartColors().class1 }"></span>
+          {{ ct('In FBM signature') }} ({{ externalFbmCount }})
+        </span>
+      </div>
       <div v-if="loadingExternal" class="loading">{{ $t('common.loading') }}</div>
     </div>
 
@@ -275,7 +289,8 @@
 
 <script setup>
 import { ct } from '../../utils/chartText'
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, inject } from 'vue'
+import { RESULTS_KEY } from '../../composables/useResultsTab'
 import { useChartTheme, withAlpha } from '../../composables/useChartTheme'
 import { useI18n } from 'vue-i18n'
 import { MODULE_COLORS } from '../../utils/taxonomyColors'
@@ -345,6 +360,51 @@ const selectedExternalId = ref('')
 const externalNetworkData = ref(null)
 const externalChartEl = ref(null)
 const loadingExternal = ref(false)
+
+/**
+ * Sign of an edge of an imported network. The declared `type` wins: files such
+ * as the SCAPIS reference store an absolute weight next to it. Without a type,
+ * the sign of the correlation, then of the weight, decides.
+ */
+function edgeIsPositive(edge) {
+  const declared = String(edge.type || '').trim().toLowerCase()
+  if (declared === 'positive') return true
+  if (declared === 'negative') return false
+  for (const value of [edge.correlation, edge.weight]) {
+    if (typeof value === 'number' && !Number.isNaN(value)) return value >= 0
+  }
+  return true
+}
+
+/** Edges drawn in the external network (both ends known), by sign. */
+const externalEdgeCounts = computed(() => {
+  const counts = { positive: 0, negative: 0 }
+  const net = externalNetworkData.value
+  if (!net) return counts
+  const ids = new Set((net.nodes || []).map(n => n.id))
+  for (const edge of net.edges || []) {
+    if (!ids.has(edge.source) || !ids.has(edge.target)) continue
+    counts[edgeIsPositive(edge) ? 'positive' : 'negative']++
+  }
+  return counts
+})
+
+// The `population` prop is the whole population. The Family of Best Models is
+// taken from the Results view's own filter, so that "in FBM" means here what it
+// means in the other tabs (same confidence-interval method). Outside the
+// Results view nothing is marked rather than marking every model's features.
+const resultsState = inject(RESULTS_KEY, null)
+const fbmSignatureFeatures = computed(() => {
+  const features = new Set()
+  if (!resultsState?.filterFBM || !props.population.length) return features
+  for (const ind of resultsState.filterFBM(props.population)) {
+    for (const f of Object.keys(ind.named_features || {})) features.add(f)
+  }
+  return features
+})
+const externalFbmCount = computed(() =>
+  (externalNetworkData.value?.nodes || []).filter(n => fbmSignatureFeatures.value.has(n.id)).length
+)
 
 // FBM Module Filter state
 const selectedModuleIds = ref([])
@@ -441,7 +501,8 @@ async function fetchNetwork() {
     }
 
     const { data } = await api.dataExplore.coabundanceNetwork(props.projectId, { params })
-    networkData.value = data
+    // The template reads stats and modules: an answer without them is no network.
+    networkData.value = data?.stats && Array.isArray(data.nodes) && Array.isArray(data.modules) ? data : null
 
     await nextTick()
     await renderNetwork()
@@ -1078,7 +1139,7 @@ async function renderExternalNetwork() {
     // Convert to format expected by layoutOrganic
     const fakeEdges = edges.map(e => ({
       source: e.source, target: e.target,
-      correlation: e.weight || 0.5,
+      correlation: Math.abs(e.weight ?? e.correlation ?? 0.5) || 0.5,
     }))
     const layout = layoutOrganic(nodes, fakeEdges)
     nodeX = layout.x
@@ -1088,14 +1149,8 @@ async function renderExternalNetwork() {
   const idxMap = {}
   nodes.forEach((nd, i) => { idxMap[nd.id] = i })
 
-  // Check which nodes are in the FBM signature
-  const fbmFeatures = new Set()
-  if (props.population.length > 0) {
-    for (const ind of props.population) {
-      const named = ind.named_features || {}
-      for (const f of Object.keys(named)) fbmFeatures.add(f)
-    }
-  }
+  // Nodes that are in the FBM signature
+  const fbmFeatures = fbmSignatureFeatures.value
 
   // Edge traces
   const edgeTraces = []
@@ -1103,14 +1158,15 @@ async function renderExternalNetwork() {
     const i = idxMap[edge.source]
     const j = idxMap[edge.target]
     if (i === undefined || j === undefined) continue
-    const isPositive = (edge.type === 'positive') || (edge.weight > 0)
+    const isPositive = edgeIsPositive(edge)
+    const strength = Math.abs(edge.weight ?? edge.correlation ?? 0.5) || 0.5
     edgeTraces.push({
       type: 'scatter', mode: 'lines',
       x: [nodeX[i], nodeX[j], null],
       y: [nodeY[i], nodeY[j], null],
       line: {
-        color: isPositive ? chartColors().edge : chartColors().edgeNegative,
-        width: Math.min(4, 0.5 + Math.abs(edge.weight || 0.5) * 3),
+        color: isPositive ? c.edge : c.edgeNegative,
+        width: Math.min(4, 0.5 + strength * 3),
         dash: isPositive ? 'solid' : 'dash',
       },
       hoverinfo: 'skip',
@@ -1501,6 +1557,31 @@ onMounted(() => {
   align-items: center;
   gap: 0.5rem;
 }
+.eco-external-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  margin-top: 0.5rem;
+}
+
+.eco-edge-swatch {
+  display: inline-block;
+  width: 1.5rem;
+  border-top: 2px solid;
+}
+
+.eco-edge-swatch-dashed {
+  border-top-style: dashed;
+}
+
+.eco-fbm-swatch {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border: 2px solid;
+  transform: rotate(45deg);
+}
+
 .eco-external-select {
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--border, #ddd);

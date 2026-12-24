@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 # Cap for dendrogram / distance matrix to keep response fast
 _MAX_DENDRO_MODELS = 100
 
+# A stability index is a mean over pairs of models
+_MIN_MODELS_FOR_INDEX = 2
+
 
 # ---------------------------------------------------------------------------
 # Vectorised Tanimoto distance
@@ -194,10 +197,7 @@ def compute_stability_analysis(
 
     # Stats
     k_values = [m["k"] for m in models]
-    peak_k = 0
-    if stability_by_k:
-        best_entry = max(stability_by_k, key=lambda x: x["tanimoto"])
-        peak_k = best_entry["k"]
+    peak_k = _peak_stability_k(stability_by_k)
 
     elapsed = time.monotonic() - t0
     logger.info("Stability analysis: %d models, %.1f ms", n, elapsed * 1000)
@@ -232,12 +232,11 @@ def _compute_stability_by_k(
         mean_auc = float(np.mean([models[i]["auc"] for i in idxs]))
         mean_acc = float(np.mean([models[i]["accuracy"] for i in idxs]))
 
-        if n < 2:
+        # The indices compare pairs of models: one model has no pair, so no value.
+        if n < _MIN_MODELS_FOR_INDEX:
             results.append({
                 "k": k, "n_models": n,
-                "kuncheva": 1.0 if n == 1 else 0.0,
-                "tanimoto": 1.0 if n == 1 else 0.0,
-                "cw_rel": 1.0 if n == 1 else 0.0,
+                "kuncheva": None, "tanimoto": None, "cw_rel": None,
                 "mean_auc": mean_auc, "mean_accuracy": mean_acc,
             })
             continue
@@ -267,6 +266,35 @@ def _compute_stability_by_k(
         })
 
     return results
+
+
+def _peak_stability_k(stability_by_k: list[dict]) -> int | None:
+    """Sparsity level with the highest Tanimoto, among levels that have one.
+
+    None when no level holds two models (nothing can be compared).
+    """
+    scored = [e for e in stability_by_k if e.get("tanimoto") is not None]
+    if not scored:
+        return None
+    return max(scored, key=lambda e: e["tanimoto"])["k"]
+
+
+def normalize_stability(stored: dict) -> dict:
+    """Stored analysis with the indices of single-model levels blanked.
+
+    Results saved before single-model levels were left without a value carry
+    1.0 for them, and a peak chosen among them. Returns a copy: the stored
+    results are cached and must not be mutated.
+    """
+    by_k = []
+    for entry in stored.get("stability_by_k") or []:
+        entry = dict(entry)
+        if (entry.get("n_models") or 0) < _MIN_MODELS_FOR_INDEX:
+            entry.update(kuncheva=None, tanimoto=None, cw_rel=None)
+        by_k.append(entry)
+    stats = dict(stored.get("stats") or {})
+    stats["peak_stability_k"] = _peak_stability_k(by_k)
+    return {**stored, "stability_by_k": by_k, "stats": stats}
 
 
 def _compute_dendrogram_from_dist(models: list[dict], dist: np.ndarray) -> dict:
@@ -343,6 +371,6 @@ def _empty_result() -> dict:
         },
         "stats": {
             "n_models": 0, "n_features": 0,
-            "k_min": 0, "k_max": 0, "peak_stability_k": 0,
+            "k_min": 0, "k_max": 0, "peak_stability_k": None,
         },
     }

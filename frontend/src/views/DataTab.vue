@@ -179,7 +179,7 @@
               <thead>
                 <tr>
                   <th scope="col" :aria-sort="ariaSort('name')"><button type="button" class="sort-btn" @click="sortBy('name')">{{ $t('data.name') }} <span aria-hidden="true">{{ sortIcon('name') }}</span></button></th>
-                  <th scope="col" :aria-sort="ariaSort('significance')"><button type="button" class="sort-btn" @click="sortBy('significance')">{{ $t('data.significance') }} <span aria-hidden="true">{{ sortIcon('significance') }}</span></button></th>
+                  <th scope="col" :aria-sort="ariaSort('significance')"><button type="button" class="sort-btn" @click="sortBy('significance')">{{ statsIsBayes ? ct('|log10 BF|') : $t('data.significance') }} <span aria-hidden="true">{{ sortIcon('significance') }}</span></button></th>
                   <th scope="col" :aria-sort="ariaSort('prevalence')"><button type="button" class="sort-btn" @click="sortBy('prevalence')">{{ $t('data.prevalenceShort') }} <span aria-hidden="true">{{ sortIcon('prevalence') }}</span></button></th>
                 </tr>
               </thead>
@@ -197,7 +197,7 @@
                     <span :title="f.name">{{ shortName(f.name) }}</span>
                     <span v-if="mspAnnotations[f.name]?.species" class="species-tag">{{ mspAnnotations[f.name].species.split(' ').length >= 2 ? mspAnnotations[f.name].species.split(' ')[0][0] + '. ' + mspAnnotations[f.name].species.split(' ').slice(1).join(' ') : mspAnnotations[f.name].species }}</span>
                   </td>
-                  <td>{{ f.significance != null ? f.significance.toExponential(2) : '—' }}</td>
+                  <td>{{ formatSignificance(f.significance, statsMethod) }}</td>
                   <td>{{ f.prevalence != null ? f.prevalence.toFixed(1) : '—' }}</td>
                 </tr>
               </tbody>
@@ -312,6 +312,7 @@
         <section class="section viz-section" v-if="vizTab === 'volcano'">
           <div ref="volcanoChartEl" class="plotly-chart plotly-chart-tall"></div>
           <p v-if="!featureStats" class="info-text">{{ $t('data.noChartYet') }}</p>
+          <p v-else-if="volcanoNotShown.hidden > 0" class="chart-note">{{ $t('data.volcanoNotShown', volcanoNotShown) }}</p>
         </section>
 
         <!-- PCoA -->
@@ -419,6 +420,10 @@ import { useToast } from '../composables/useToast'
 import { apiError, ignoreError } from '../utils/apiError'
 import { LONG_TIMEOUT_MS } from '../utils/http'
 import { allProjectFiles } from '../utils/analysis'
+import {
+  isBayesFactor, compareSignificance, topSelectedFeatures, significanceStars, formatSignificance,
+  volcanoPoints, volcanoCutLine, resultsSampleCount, fbmFeatureNames, DEFAULT_MIN_ABS_LOG_BF,
+} from '../utils/featureStats'
 
 const route = useRoute()
 const router = useRouter()
@@ -464,14 +469,20 @@ const abundanceLogScale = ref(false)
 const topN = ref(50)
 const maxTopN = computed(() => featureStats.value?.selected_count || 50)
 
-// Computed: top N selected features sorted by significance (single source for all plots)
+// The method of the statistics on screen, not of the selector: the two differ
+// while a refresh is pending, and `significance` changes meaning with it.
+const statsMethod = computed(() => featureStats.value?.method || cfg.data.feature_selection_method)
+const statsIsBayes = computed(() => isBayesFactor(statsMethod.value))
+
+// Computed: top N selected features, strongest first (single source for all plots)
 const plotFeatureNames = computed(() => {
   if (!featureStats.value?.features) return []
-  return featureStats.value.features
-    .filter(f => f.selected)
-    .sort((a, b) => (a.significance || 1) - (b.significance || 1))
-    .slice(0, topN.value)
-    .map(f => f.name)
+  return topSelectedFeatures(featureStats.value.features, statsMethod.value, topN.value).map(f => f.name)
+})
+
+const volcanoNotShown = computed(() => {
+  const { notShown, total } = volcanoPoints(featureStats.value?.features, statsMethod.value)
+  return { hidden: notShown, total }
 })
 
 // Feature table
@@ -668,6 +679,11 @@ const paginatedFeatures = computed(() => {
   const start = featPage.value * featPageSize
   return sortedFeatures.value.slice(start, start + featPageSize)
 })
+
+// "Ascending" puts the weakest Bayes factors first: start the table strongest first.
+watch(statsIsBayes, (bayes) => {
+  if (sortField.value === 'significance') sortDir.value = bayes ? 'desc' : 'asc'
+}, { immediate: true })
 
 function sortBy(field) {
   if (sortField.value === field) {
@@ -884,22 +900,16 @@ async function onFbmJobChange() {
   }
   try {
     const { data } = await api.analysis.jobResults(projectId.value, pcoaFbmJobId.value, { timeout: LONG_TIMEOUT_MS })
-    const pop = data?.population || []
-    // FBM filter: models within 95% CI of best fit
-    const bestFit = pop[0]?.metrics?.fit
-    if (bestFit == null) { pcoaFbmFeatures.value = []; loadPcoa(); return }
-    const n = data?.sample_count || pop.length
-    const se = Math.sqrt(bestFit * (1 - bestFit) / n)
-    const threshold = bestFit - 1.96 * se
-    const fbm = pop.filter(ind => ind.metrics?.fit >= threshold)
-    // Collect unique feature names across all FBM models
-    const nameSet = new Set()
-    for (const ind of fbm) {
-      if (ind.named_features) {
-        Object.keys(ind.named_features).forEach(f => nameSet.add(f))
-      }
+    // The interval is over the samples the models were fitted on; without that
+    // number there is no FBM to compute, and the population size is not a substitute.
+    const n = resultsSampleCount(data)
+    if (n == null) {
+      toast.error(t('data.fbmFailed', { error: t('data.fbmNoSampleCount') }))
+      pcoaFbmFeatures.value = []
+      loadPcoa()
+      return
     }
-    pcoaFbmFeatures.value = [...nameSet]
+    pcoaFbmFeatures.value = fbmFeatureNames(data?.population, n)
     loadPcoa()
   } catch (e) {
     toast.error(t('data.fbmFailed', { error: apiError(e) }))
@@ -1037,11 +1047,12 @@ async function renderPrevalenceChart() {
       fillcolor: c.dimmed + '55', line: { width: 0 },
     })
     // Significance stars
-    if (f.significance != null && f.significance < 0.05) {
+    const stars = significanceStars(f.significance, statsMethod.value)
+    if (stars) {
       annotations.push({
         x: Math.max(f.prevalence_0 || 0, f.prevalence_1 || 0, f.prevalence || 0) + 3,
         y: i,
-        text: f.significance < 0.001 ? '***' : f.significance < 0.01 ? '**' : '*',
+        text: stars,
         showarrow: false,
         font: { color: c.danger, size: 12, family: 'monospace' },
       })
@@ -1087,11 +1098,9 @@ async function renderAbundanceChart() {
   // Sort features by significance (most significant at top, like prevalence)
   let features = [...abundanceData.value]
   if (featureStats.value) {
-    features.sort((a, b) => {
-      const sa = featureStats.value.features.find(f => f.name === a.name)
-      const sb = featureStats.value.features.find(f => f.name === b.name)
-      return (sa?.significance || 1) - (sb?.significance || 1)
-    })
+    const byName = new Map(featureStats.value.features.map(f => [f.name, f]))
+    const cmp = compareSignificance(statsMethod.value)
+    features.sort((a, b) => cmp(byName.get(a.name), byName.get(b.name)))
   }
 
   const nFeat = features.length
@@ -1200,11 +1209,12 @@ async function renderAbundanceChart() {
     for (let i = 0; i < nFeat; i++) {
       const item = features[i]
       const fstat = featureStats.value.features.find(f => f.name === item.name)
-      if (fstat?.significance != null && fstat.significance < 0.05) {
+      const stars = significanceStars(fstat?.significance, statsMethod.value)
+      if (stars) {
         const maxVal = Math.max(...Object.values(item.classes).map(s => s.max))
         annotations.push({
           x: maxVal * 1.1, y: i,
-          text: fstat.significance < 0.001 ? '***' : fstat.significance < 0.01 ? '**' : '*',
+          text: stars,
           showarrow: false,
           font: { color: c.danger, size: 12, family: 'monospace' },
         })
@@ -1325,7 +1335,7 @@ async function renderBarcodeChart() {
     if (!isFinite(hi)) hi = 1
     floor = lo
 
-    // Unified divergent colormap (class-0 colour / neutral / class-1 colour, from the chart theme). zscore anchors white at 0
+    // Unified divergent colormap (negative colour / neutral / positive colour, from the chart theme). zscore anchors white at 0
     // (data-independent meaning: above/below the mean). log has no natural
     // zero anchor — every value is negative — so stretch the colormap across
     // the actual data range so both blue and red are used.
@@ -1460,52 +1470,58 @@ async function renderVolcanoChart() {
   if (!volcanoChartEl.value || !featureStats.value) return
   const c = chartColors()
   const features = featureStats.value.features
+  const method = statsMethod.value
+  const bayes = isBayesFactor(method)
 
-  const class0 = features.filter(f => f.selected && f.class === 0)
-  const class1 = features.filter(f => f.selected && f.class === 1)
-  const notSig = features.filter(f => !f.selected)
+  // Features the filter did not keep carry no value and are left out; the note
+  // under the chart says how many.
+  const { points } = volcanoPoints(features, method)
+  const xTitle = t('data.axis.meanDifference', { a: classNameFor(1), b: classNameFor(0) })
+  const yTitle = bayes ? ct('|log10 BF|') : ct('−log10(raw p)')
 
-  function meanDiff(f) { return (f.mean_1 ?? 0) - (f.mean_0 ?? 0) }
-  function negLog10(f) {
-    if (!f.significance || f.significance <= 0) return 0
-    return -Math.log10(f.significance)
+  function trace(pts, name, marker) {
+    return {
+      x: pts.map(p => p.x), y: pts.map(p => p.y),
+      text: pts.map(p => p.name),
+      customdata: pts.map(p => (p.capped ? '≥ ' : '') + p.y.toFixed(2)),
+      hovertemplate: `%{text}<br>${xTitle}: %{x:.4g}<br>${yTitle}: %{customdata}<extra></extra>`,
+      mode: 'markers', type: 'scatter', name, marker,
+    }
   }
 
   const traces = []
-  if (notSig.length > 0) {
-    traces.push({
-      x: notSig.map(meanDiff), y: notSig.map(negLog10),
-      text: notSig.map(f => f.name), mode: 'markers', type: 'scatter',
-      name: ct('Not significant'), marker: { color: c.dimmed, size: 4, opacity: 0.5 },
-    })
-  }
-  if (class0.length > 0) {
-    traces.push({
-      x: class0.map(meanDiff), y: class0.map(negLog10),
-      text: class0.map(f => f.name), mode: 'markers', type: 'scatter',
-      name: classNameFor(0), marker: { color: c.class0, size: 6, symbol: 'circle' },
-    })
-  }
-  if (class1.length > 0) {
-    traces.push({
-      x: class1.map(meanDiff), y: class1.map(negLog10),
-      text: class1.map(f => f.name), mode: 'markers', type: 'scatter',
-      name: classNameFor(1), marker: { color: c.class1, size: 6, symbol: 'diamond' },
-    })
-  }
+  const class0 = points.filter(p => p.cls === 0)
+  const class1 = points.filter(p => p.cls === 1)
+  if (class0.length > 0) traces.push(trace(class0, classNameFor(0), { color: c.class0, size: 6, symbol: 'circle' }))
+  if (class1.length > 0) traces.push(trace(class1, classNameFor(1), { color: c.class1, size: 6, symbol: 'diamond' }))
 
-  const pThreshold = -Math.log10(cfg.data.feature_maximal_adj_pvalue)
+  // The filter cuts on the adjusted p-value, which is not returned: the line
+  // drawn is the cut as it shows on this axis, and is labelled as such.
+  const cut = volcanoCutLine(features, method, DEFAULT_MIN_ABS_LOG_BF)
+  const shapes = []
+  const annotations = []
+  if (cut) {
+    shapes.push({
+      type: 'line', x0: 0, x1: 1, xref: 'paper',
+      y0: cut.y, y1: cut.y,
+      line: { color: c.danger, width: 1, dash: 'dash' },
+    })
+    annotations.push({
+      x: 1, xref: 'paper', xanchor: 'right', y: cut.y, yanchor: 'bottom', showarrow: false,
+      text: cut.kind === 'bayes'
+        ? `${ct('Selection threshold')}: ${ct('|log10 BF|')} ≥ ${cut.y}`
+        : `${ct('Largest raw p among kept features')}: ${cut.p.toExponential(2)}`,
+      font: { color: c.text, size: 12 },
+    })
+  }
 
   Plotly.newPlot(volcanoChartEl.value, traces, chartLayout({
-    xaxis: { title: { text: t('data.axis.meanDifference', { a: classNameFor(1), b: classNameFor(0) }), font: { color: c.text } }, gridcolor: c.grid, color: c.text, zeroline: true, zerolinecolor: c.grid },
-    yaxis: { title: { text: t('data.axis.negLogSignificance'), font: { color: c.text } }, gridcolor: c.grid, color: c.text },
+    xaxis: { title: { text: xTitle, font: { color: c.text } }, gridcolor: c.grid, color: c.text, zeroline: true, zerolinecolor: c.grid },
+    yaxis: { title: { text: yTitle, font: { color: c.text } }, gridcolor: c.grid, color: c.text, rangemode: 'tozero' },
     legend: { orientation: 'h', y: 1.12, font: { color: c.text } },
     height: 400,
-    shapes: [{
-      type: 'line', x0: 0, x1: 1, xref: 'paper',
-      y0: pThreshold, y1: pThreshold,
-      line: { color: c.danger, width: 1, dash: 'dash' },
-    }],
+    shapes,
+    annotations,
   }), { responsive: true, displayModeBar: false })
 }
 
@@ -2196,6 +2212,7 @@ input[type="checkbox"] {
 .no-data-title { font-weight: 600; color: var(--text-primary); margin-bottom: 0.3rem; }
 .viz-tabs { overflow-x: auto; }
 .info-text { color: var(--text-muted); font-size: 0.82rem; font-style: italic; text-align: center; padding: 2rem 0; }
+.chart-note { color: var(--text-muted); font-size: 0.82rem; margin: 0.4rem 0 0; }
 .loading { text-align: center; padding: 2rem; color: var(--text-faint); }
 
 /* PCoA */

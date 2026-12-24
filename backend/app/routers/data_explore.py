@@ -624,7 +624,7 @@ async def get_external_network(
     if not net_path.exists():
         raise HTTPException(404, "Network not found")
 
-    return await asyncio.to_thread(_read_json, net_path)
+    return coabundance.with_edge_signs(await asyncio.to_thread(_read_json, net_path))
 
 
 @router.delete("/{project_id}/external-networks/{network_id}", response_model=DeletedFlag, response_model_exclude_unset=True)
@@ -698,7 +698,7 @@ async def get_reference_network(network_id: str):
     if not path.exists():
         raise HTTPException(404, "Reference network file missing")
 
-    return await asyncio.to_thread(_read_json, path)
+    return coabundance.with_edge_signs(await asyncio.to_thread(_read_json, path))
 
 
 @router.post("/{project_id}/fbm-module-filter", response_model=FbmModuleFilterResponse, response_model_exclude_unset=True)

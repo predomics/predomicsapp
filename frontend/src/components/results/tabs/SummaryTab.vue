@@ -2,8 +2,8 @@
   <div class="sub-content">
     <div class="summary-grid">
       <div class="stat-card">
-        <div class="stat-value">{{ detail.best_auc?.toFixed(4) || '—' }}</div>
-        <div class="stat-label">{{ isRegressionJob ? $t('results.fitMetric') : $t('results.bestAuc') }}</div>
+        <div class="stat-value">{{ bestPerformance !== null ? bestPerformance.toFixed(4) : '—' }}</div>
+        <div class="stat-label">{{ isRegressionJob ? fitMetricLabel : $t('results.bestAuc') }}</div>
       </div>
       <div class="stat-card">
         <div class="stat-value">{{ detail.best_k || '—' }}</div>
@@ -50,7 +50,8 @@
         <p v-if="complexitySummary" id="complexity-summary" class="chart-summary">{{ complexitySummary }}</p>
         <div ref="featureCountChartEl" class="plotly-chart" role="img" :aria-label="$t('results.modelComplexity')" aria-describedby="complexity-summary"></div>
       </CollapsibleSection>
-      <CollapsibleSection class="section chart-half" sid="summary.fitVsAuc" :help="$t('results.chartHelp.fitVsAuc')">
+      <!-- a regression job has no AUC to set against its fit -->
+      <CollapsibleSection v-if="!isRegressionJob" class="section chart-half" sid="summary.fitVsAuc" :help="$t('results.chartHelp.fitVsAuc')">
         <template #title>{{ $t('results.fitVsAuc') }}</template>
         <div ref="fitEvolutionChartEl" class="plotly-chart"></div>
       </CollapsibleSection>
@@ -69,6 +70,7 @@ import { onMounted } from 'vue'
 import { useResults } from '../../../composables/useResultsTab'
 
 const {
+  bestPerformance,
   classNameFor,
   complexitySummary,
   convergenceChartEl,
@@ -77,6 +79,7 @@ const {
   featureCountChartEl,
   featureLabel,
   fitEvolutionChartEl,
+  fitMetricLabel,
   generationTracking,
   isRegressionJob,
   renderActiveTab,

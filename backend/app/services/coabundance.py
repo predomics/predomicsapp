@@ -19,6 +19,7 @@ from scipy import stats
 
 from . import matrix_io
 from . import msp_annotations
+from .enrichment import filter_fbm_python
 from .taxonomy_colors import assign_taxonomy_colors, MODULE_COLORS
 
 logger = logging.getLogger(__name__)
@@ -373,22 +374,38 @@ def compute_coabundance_network(
     return result
 
 
+def _fbm_population(job_results: dict) -> list[dict]:
+    """Family of Best Models of a job, as everywhere else in the application."""
+    population = job_results.get("population", [])
+    # Number of training samples (the FBM confidence interval depends on it)
+    sample_count = (
+        job_results.get("sample_count")
+        or len(job_results.get("sample_names", []))
+        or len(population)
+    )
+    return filter_fbm_python(population, sample_count)
+
+
 def _compute_fbm_annotation(
     job_results: dict, feature_ids: list[str],
 ) -> dict[str, dict]:
-    """Extract FBM prevalence and dominant coefficient for each feature."""
-    population = job_results.get("population", [])
-    if not population:
+    """Extract FBM prevalence and dominant coefficient for each feature.
+
+    Counted over the FBM only: a feature held by models outside it is not annotated.
+    """
+    fbm = _fbm_population(job_results)
+    if not fbm:
         return {}
 
-    n_models = len(population)
+    n_models = len(fbm)
+    wanted = set(feature_ids)
     feature_counts: dict[str, int] = {}
     coeff_sums: dict[str, int] = {}
 
-    for ind in population:
+    for ind in fbm:
         named = ind.get("named_features", {})
         for feat, coeff in named.items():
-            if feat in feature_ids:
+            if feat in wanted:
                 feature_counts[feat] = feature_counts.get(feat, 0) + 1
                 coeff_sums[feat] = coeff_sums.get(feat, 0) + int(coeff)
 
@@ -401,6 +418,32 @@ def _compute_fbm_annotation(
                 "coefficient": 1 if coeff_sums.get(feat, 0) > 0 else (-1 if coeff_sums.get(feat, 0) < 0 else 0),
             }
     return result
+
+
+def edge_sign(edge: dict) -> str:
+    """"positive" or "negative" for an edge of an imported network.
+
+    The declared ``type`` wins: files such as the SCAPIS reference store an
+    absolute ``weight`` next to it. Without a type, the sign of the
+    correlation, then of the weight, decides.
+    """
+    declared = str(edge.get("type") or "").strip().lower()
+    if declared in ("positive", "negative"):
+        return declared
+    for field in ("correlation", "weight"):
+        value = edge.get(field)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+            return "negative" if value < 0 else "positive"
+    return "positive"
+
+
+def with_edge_signs(network: dict) -> dict:
+    """Copy of an imported network whose edges all carry an explicit sign in ``type``."""
+    edges = [
+        {**e, "type": edge_sign(e)} if isinstance(e, dict) else e
+        for e in network.get("edges") or []
+    ]
+    return {**network, "edges": edges}
 
 
 def _empty_result(n_total: int = 0, n_filtered: int = 0) -> dict:

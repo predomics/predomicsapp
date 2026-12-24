@@ -260,7 +260,6 @@
     "rNotebook": "Notebook R (.Rmd)",
     "bestAuc": "Meilleur AUC",
     "fitMetric": "Métrique d'ajustement",
-    "correlation": "Corrélation",
     "featuresK": "Variables (k)",
     "time": "Temps",
     "generations": "Générations",
@@ -673,7 +672,10 @@
       "fbmExpertPop": "### Ce que montre le tableau\nLa performance moyenne de la famille des meilleurs modèles (FBM), les modèles statistiquement aussi bons que le meilleur, sur l'entraînement et sur le test.\n- **Lignes** : AUC, précision, sensibilité, spécificité.\n- **Colonnes** : entraînement, puis test.\n### Comment le lire\n- **Le test proche de l'entraînement** : la famille généralise.\n- À comparer au jury ci-dessus : on voit si le vote fait mieux qu'un modèle moyen de la famille."
     },
     "contributionNeedsZscore": "Ce modèle z-score a été enregistré sans la moyenne et l'écart-type d'entraînement de ses variables : ses contributions ne peuvent pas être calculées. Relancez le job pour les obtenir.",
-    "contributionMissingFeatures": "Les contributions ne peuvent pas être calculées : les valeurs ne sont disponibles que pour {got} des {expected} variables du modèle."
+    "contributionMissingFeatures": "Les contributions ne peuvent pas être calculées : les valeurs ne sont disponibles que pour {got} des {expected} variables du modèle.",
+    "metricsMeasuredOn": "Métriques mesurées sur",
+    "stabNoPairs": "Aucun niveau de parcimonie ne compte deux modèles : les indices de stabilité ne peuvent pas être calculés.",
+    "stabSingleModelLevels": "Les niveaux qui ne comptent qu'un seul modèle n'ont pas d'indice de stabilité : les courbes y sont interrompues."
   },
   "meta": {
     "title": "Méta-Analyse Multi-Cohortes",
@@ -835,12 +837,13 @@
     "axis": {
       "prevalencePct": "Prévalence (%)",
       "meanDifference": "Différence de moyennes ({a} − {b})",
-      "negLogSignificance": "−log10(significativité)",
       "class": "Classe",
       "feature": "Variable"
     },
     "ci95For": "IC 95 % – {name}",
-    "classHeatmapTitle": "Carte des moyennes par classe ({transform}, centrée par ligne, échelle p95)"
+    "classHeatmapTitle": "Carte des moyennes par classe ({transform}, centrée par ligne, échelle p95)",
+    "volcanoNotShown": "{hidden} variables sur {total} ne sont pas affichées : le filtre ne les a pas retenues, et le moteur ne renvoie aucune valeur de significativité pour les variables non retenues.",
+    "fbmNoSampleCount": "les résultats n'indiquent pas le nombre d'échantillons"
   },
   "parameters": {
     "loadTemplate": "Charger un modèle :",
@@ -2119,7 +2122,6 @@
     "negativeMinus1": "Négatif (-1)",
     "negativeTauMinus": "Négatif (τ−)",
     "negative": "Négatif",
-    "notSignificant": "Non significatif",
     "obsExp": "Obs/Att",
     "penalizedFitness": "Ajustement pénalisé",
     "pheromoneTau": "Phéromone (τ)",
@@ -2204,7 +2206,17 @@
     "testData": "Données de test",
     "trainingData": "Données d'entraînement",
     "abstention": "Abstention",
-    "trainingSamplesGroupedByClass": "Échantillons d'entraînement, regroupés par classe"
+    "trainingSamplesGroupedByClass": "Échantillons d'entraînement, regroupés par classe",
+    "log10Bf": "{'|'}log10 FB{'|'}",
+    "minusLog10RawP": "−log10(p brute)",
+    "selectionThreshold": "Seuil de sélection",
+    "largestRawPAmongKeptFeatures": "Plus grande p brute parmi les variables retenues",
+    "fitOf": "Ajustement ({metric})",
+    "higherScorePredicts": "un score plus élevé prédit {name}",
+    "cvMean": "moyenne de validation croisée",
+    "training": "entraînement",
+    "measuredOn": "Mesuré sur",
+    "featureUsedNoSignImportance": "Variable utilisée, sans signe (importance)"
   },
   "notify": {
     "jobCompletedTitle": "Job terminé",

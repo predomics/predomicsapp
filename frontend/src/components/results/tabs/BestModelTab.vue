@@ -20,7 +20,7 @@
               <td class="metric-value">{{ typeof val === 'number' ? val.toFixed(4) : val }}</td>
             </tr>
           </table>
-          <div ref="radarChartEl" class="plotly-chart" style="margin-top: 1rem;"></div>
+          <div v-if="!isRegressionJob" ref="radarChartEl" class="plotly-chart" style="margin-top: 1rem;"></div>
         </div>
         <!-- Right column: coefficients bar chart -->
         <div class="coefficients-col">

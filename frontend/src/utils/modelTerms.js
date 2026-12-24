@@ -222,4 +222,134 @@ export function formatModelFormula(model, { language, dataType, labelOf } = {}) 
   })
 }
 
+// ---------------------------------------------------------------------------
+// Reading a job's results: which measure it reports, where it comes from
+// ---------------------------------------------------------------------------
+
+export const CLASSIFICATION_METRICS = ['auc', 'accuracy', 'sensitivity', 'specificity']
+
+/**
+ * Fit function of a regression job ('spearman', 'pearson', 'rmse',
+ * 'mutual_information'), or null for a classification job. The worker stores
+ * `regression: { fit_function, best_fit }`; a model taken out of its job (basket)
+ * carries `metrics.fit_function` instead.
+ */
+export function regressionFit(results) {
+  const r = results?.regression
+  if (r) return typeof r === 'object' && r.fit_function ? String(r.fit_function) : 'fit'
+  const stamped = results?.metrics?.fit_function
+  return stamped ? String(stamped) : null
+}
+
+/**
+ * Metric fields worth drawing for a job. The engine fills only `fit` for a
+ * regression job: `auc`, accuracy, sensitivity and specificity stay at 0 there.
+ */
+export function performanceMetrics(results) {
+  return regressionFit(results) ? ['fit'] : CLASSIFICATION_METRICS
+}
+
+/** Field of a generation-tracking entry that holds the performance of the best model. */
+export function trackingKey(results) {
+  return regressionFit(results) ? 'best_fit' : 'best_auc'
+}
+
+/**
+ * Axis range of a convergence curve. AUC is kept inside [0, 1]; a regression
+ * fit is not bounded that way (a correlation can be negative, -RMSE always is),
+ * so its range only follows the data.
+ */
+export function convergenceRange(values, bounded) {
+  const finite = (values || []).filter(v => typeof v === 'number' && Number.isFinite(v))
+  if (!finite.length) return null
+  const lo = Math.min(...finite), hi = Math.max(...finite)
+  if (bounded) return [Math.max(0, lo - 0.05), Math.min(1, hi + 0.02)]
+  const pad = (hi - lo) * 0.05 || Math.abs(hi) * 0.05 || 0.05
+  return [lo - pad, hi + pad]
+}
+
+/**
+ * Class a binary model predicts for a score, in the labels of the y file.
+ * The engine predicts its class 1 at or above the threshold; with the job
+ * option `inverse_classes` it was trained on swapped labels, so its class 1 is
+ * the file's class 0.
+ */
+export function predictedClass(score, threshold, inverseClasses = false) {
+  const engineClass = Number(score) >= Number(threshold) ? 1 : 0
+  return inverseClasses ? 1 - engineClass : engineClass
+}
+
+/** True for the results of a scikit-learn job (random forest, SVM...). */
+export function isSklearnResult(results) {
+  if (!results) return false
+  return results.engine === 'scikit-learn' || (!results.engine && !!results.algo_label)
+}
+
+/**
+ * Where the metrics of `best_individual` were measured: 'cv' (mean over the
+ * folds, scikit-learn job run with cross-validation) or 'train' (training data).
+ */
+export function metricsSource(results) {
+  const folds = results?.cv_fold_metrics
+  return isSklearnResult(results) && Array.isArray(folds) && folds.length ? 'cv' : 'train'
+}
+
+/**
+ * Features x jobs matrix of the coefficients of each job's best model.
+ *
+ * A scikit-learn job has no coefficients: its `features` are its most important
+ * features, written with a placeholder 1. Its cells stay at 0 in `z` (no sign
+ * colour) and are listed in `unsigned` as { job, feature } indices, to be drawn
+ * with a neutral mark.
+ *
+ * @param {Array} jobs - results of each job ({ best_individual, feature_names, engine })
+ * @returns {{ features: string[], z: number[][], unsigned: Array }}
+ */
+export function coefficientOverlap(jobs) {
+  const perJob = (jobs || []).map(job => {
+    const names = job?.feature_names || []
+    const feats = {}
+    for (const [idx, coef] of Object.entries(job?.best_individual?.features || {})) {
+      feats[names[Number(idx)] ?? `f_${idx}`] = Number(coef) || 0
+    }
+    return { feats, signed: !isSklearnResult(job) }
+  })
+  const features = [...new Set(perJob.flatMap(j => Object.keys(j.feats)))].sort()
+  const unsigned = []
+  const z = features.map((name, fi) => perJob.map((job, ji) => {
+    if (!(name in job.feats)) return 0
+    if (job.signed) return job.feats[name]
+    unsigned.push({ job: ji, feature: fi })
+    return 0
+  }))
+  return { features, z, unsigned }
+}
+
+/**
+ * Features x iterations matrix of total pheromone (tau+ plus tau-) from the ACO
+ * snapshots, each of which lists only its own strongest features.
+ *
+ * Rows are the `limit` strongest features of the LAST snapshot, strongest first
+ * (completed, when it lists fewer, by the features with the highest pheromone
+ * at any time). A feature a snapshot does not list has no known value there:
+ * the cell is null, not 0.
+ */
+export function pheromoneTimelineMatrix(timeline, limit = 30) {
+  const snaps = (timeline || []).map(s => {
+    const tau = new Map()
+    for (const f of s?.top_features || []) tau.set(f.feature, (Number(f.tau_pos) || 0) + (Number(f.tau_neg) || 0))
+    return tau
+  })
+  const byTau = map => [...map.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name)
+  const peak = new Map()
+  for (const tau of snaps) for (const [name, v] of tau) if (!(peak.get(name) >= v)) peak.set(name, v)
+  const last = snaps.length ? snaps[snaps.length - 1] : new Map()
+  const features = [...new Set([...byTau(last), ...byTau(peak)])].slice(0, limit)
+  return {
+    features,
+    iterations: (timeline || []).map(s => s.iteration),
+    z: features.map(name => snaps.map(tau => (tau.has(name) ? tau.get(name) : null))),
+  }
+}
+
 export { isOrLanguage }

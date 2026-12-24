@@ -38,6 +38,11 @@ export function signCells(matrix, maxCells = 1500) {
   }
 }
 
+/** Diverging Plotly colour scale for a signed quantity: low = negative, high = positive. */
+export function signScale(negative, neutral, positive) {
+  return [[0, negative], [0.5, neutral], [1, positive]]
+}
+
 export function useChartTheme() {
   const themeStore = useThemeStore()
 
@@ -48,6 +53,7 @@ export function useChartTheme() {
     // second cue (marker symbol, hatch pattern, line dash — see classStyle()).
     const class0 = dark ? '#56B4E9' : '#0072B2'
     const class1 = dark ? '#E69F00' : '#D55E00'
+    const positive = class0, negative = class1          // sign of a coefficient or contribution
     const accent = dark ? '#CC79A7' : '#9B4F7C'
     const paper = dark ? '#1e1e2e' : '#ffffff'
     return {
@@ -64,8 +70,8 @@ export function useChartTheme() {
       dimmed: dark ? '#7a7a8c' : '#8a979e',
       neutral: dark ? '#6b6b7d' : '#bdbdbd',           // "not significant", background series
       danger: class1,
-      positive: class0,                                // positive coefficient
-      negative: class1,                                // negative coefficient
+      positive,
+      negative,
       warn: dark ? '#F0E442' : '#8a6d00',
       good: dark ? '#35c9a5' : '#007a5a',              // best / first-rank marks (Okabe–Ito bluish green)
       highlight: dark ? '#F0E442' : '#b58900',         // selected / rejected / in-signature marks
@@ -75,16 +81,18 @@ export function useChartTheme() {
       // Transparent variants for fills and backgrounds
       class0Alpha: withAlpha(class0, 0.35),
       class1Alpha: withAlpha(class1, 0.35),
-      positiveAlpha: withAlpha(class0, 0.25),
-      negativeAlpha: withAlpha(class1, 0.25),
+      positiveAlpha: withAlpha(positive, 0.25),
+      negativeAlpha: withAlpha(negative, 0.25),
       accentAlpha: withAlpha(accent, 0.30),
       // Categorical series (jobs, languages, modules…): Okabe–Ito order.
       series: [class0, class1, dark ? '#35c9a5' : '#009E73', accent, dark ? '#F0E442' : '#8a6d00',
         dark ? '#9ad0f5' : '#3b8fc4', dark ? '#f2b98f' : '#a34700', dark ? '#b0b0b8' : '#6b6b6b',
         dark ? '#7fe0c8' : '#00644a', dark ? '#e3a9c6' : '#7a3a60'],
-      // Colour scales. Diverging: class 0 ↔ neutral ↔ class 1. Sequential: light → dark, single hue.
-      diverging: [[0, class0], [0.5, dark ? '#2a2a3a' : '#f7f7f7'], [1, class1]],
-      divergingSoft: [[0, withAlpha(class0, 0.55)], [0.5, paper], [1, withAlpha(class1, 0.55)]],
+      // Colour scales. Diverging: negative ↔ neutral ↔ positive, so a positive value has
+      // the colour of a positive bar (`positive`) in every signed heatmap.
+      // Sequential: light → dark, single hue.
+      diverging: signScale(negative, dark ? '#2a2a3a' : '#f7f7f7', positive),
+      divergingSoft: signScale(withAlpha(negative, 0.55), paper, withAlpha(positive, 0.55)),
       sequential: [[0, paper], [1, class0]],
       sequentialWarm: dark
         ? [[0, '#1e1e2e'], [0.25, '#5c3a12'], [0.5, '#9c5a10'], [0.8, '#d98a1c'], [1, '#ffd27a']]

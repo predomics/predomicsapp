@@ -18,6 +18,8 @@
 
     <!-- 1. Stability Indices vs Sparsity -->
     <div v-show="!loading && !error && stabData && view === 'indices'" class="stab-chart-wrap">
+      <p v-if="stabData && !hasComparableLevel" class="stab-note">{{ $t('results.stabNoPairs') }}</p>
+      <p v-else-if="stabData && hasSingleModelLevel" class="stab-note">{{ $t('results.stabSingleModelLevels') }}</p>
       <div ref="indicesChartEl" class="stab-chart"></div>
     </div>
 
@@ -43,7 +45,7 @@
     <div v-if="stabData && !loading" class="stab-stats-bar">
       <span><strong>{{ stabData.stats.n_models }}</strong> {{ $t('results.stabModels') }}</span>
       <span>k: <strong>{{ stabData.stats.k_min }}–{{ stabData.stats.k_max }}</strong></span>
-      <span>{{ $t('results.stabPeakStability') }}: <strong>k={{ stabData.stats.peak_stability_k }}</strong></span>
+      <span>{{ $t('results.stabPeakStability') }}: <strong>{{ peakStabilityK != null ? `k=${peakStabilityK}` : '–' }}</strong></span>
       <span v-if="stabData.dendrogram"><strong>{{ stabData.dendrogram.n_clusters }}</strong> {{ $t('results.stabClusters') }}</span>
     </div>
   </div>
@@ -106,6 +108,28 @@ const clusterCounts = computed(() => {
   return sorted.map(k => counts[k])
 })
 
+/**
+ * A stability index compares pairs of models: a sparsity level with fewer than
+ * two has none. Read from the model count, so that results stored with a
+ * value for such levels are treated the same way.
+ */
+const MIN_MODELS_FOR_INDEX = 2
+const comparable = (d) => (d.n_models ?? 0) >= MIN_MODELS_FOR_INDEX
+const indexValue = (d, key) => (comparable(d) && typeof d[key] === 'number' ? d[key] : null)
+
+const levels = computed(() => stabData.value?.stability_by_k || [])
+const hasComparableLevel = computed(() => levels.value.some(d => indexValue(d, 'tanimoto') != null))
+const hasSingleModelLevel = computed(() => levels.value.some(d => !comparable(d)))
+
+/** Level with the highest Tanimoto among those that have one (null when none). */
+const peakStabilityK = computed(() => {
+  let best = null
+  for (const d of levels.value) {
+    const v = indexValue(d, 'tanimoto')
+    if (v != null && (best === null || v > best.v)) best = { k: d.k, v }
+  }
+  return best ? best.k : null
+})
 
 // ----------- Fetch -----------
 
@@ -116,7 +140,8 @@ async function fetchStability() {
 
   try {
     const { data } = await api.analysis.jobStability(props.projectId, props.jobId)
-    stabData.value = data
+    // The template reads the stats: an answer without them is no analysis.
+    stabData.value = data?.stats ? data : null
     await nextTick()
     renderActiveView()
   } catch (err) {
@@ -147,7 +172,8 @@ async function renderIndicesChart() {
   // Stability index traces (left y-axis)
   const tanimotoTrace = {
     x: xVals,
-    y: byK.map(d => d.tanimoto),
+    y: byK.map(d => indexValue(d, 'tanimoto')),
+    connectgaps: false,
     name: 'Tanimoto',
     type: 'scatter',
     mode: 'lines+markers',
@@ -159,7 +185,8 @@ async function renderIndicesChart() {
 
   const kunchevaTrace = {
     x: xVals,
-    y: byK.map(d => d.kuncheva),
+    y: byK.map(d => indexValue(d, 'kuncheva')),
+    connectgaps: false,
     name: 'Kuncheva',
     type: 'scatter',
     mode: 'lines+markers',
@@ -170,7 +197,8 @@ async function renderIndicesChart() {
 
   const cwRelTrace = {
     x: xVals,
-    y: byK.map(d => d.cw_rel),
+    y: byK.map(d => indexValue(d, 'cw_rel')),
+    connectgaps: false,
     name: 'CW_rel',
     type: 'scatter',
     mode: 'lines+markers',
@@ -449,6 +477,12 @@ onMounted(() => {
 .stab-chart-wrap { margin: 0.5rem 0; }
 .stab-chart { width: 100%; min-height: 400px; }
 .stab-chart-tall { min-height: 500px; }
+
+.stab-note {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin: 0 0 0.5rem;
+}
 
 .stab-stats-bar {
   display: flex;
